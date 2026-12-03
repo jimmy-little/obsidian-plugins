@@ -16,6 +16,9 @@ import {
 	type ObsidianProtocolData,
 } from "obsidian";
 import type {FulcrumTimerHost} from "./host";
+import {requestUrl} from "obsidian";
+import {DaybookTimeStore, newTimerEntryId, type PendingOp, type StoreStatus} from "./daybookTimeStore";
+import {DaybookTimerBackend} from "./daybookTimerBackend";
 import type {TimerSettings, QuickStartGroupBy} from "./settings";
 import type {IndexedProject} from "../fulcrum/types";
 import {isUnderFolder} from "../fulcrum/utils/paths";
@@ -26,6 +29,7 @@ import {
 	normalizeTimerEntries,
 	parseTimerTimestampMs,
 	readTimerEntriesFromFm,
+	setTimerEntryProvider,
 	resolveEntriesWriteKey,
 	sameEntryTimestamp,
 	shiftRunningTimerStart,
@@ -144,6 +148,10 @@ export class TimerModule {
 		await this.host.saveData(data);
 	}
 	timeData: Map<string, PageTimeData> = new Map();
+	/** Set when `timerBackend` is "daybook": time entries live on the Daybook server, not in the notes. */
+	daybook: DaybookTimerBackend | null = null;
+	/** Latest sync state of the Daybook store, shown in the status bar. */
+	daybookStatus: StoreStatus = {state: "idle"};
 	entryCache: EntryCache = {}; // In-memory cache indexed by file path (lazy-loaded)
 	cacheSaveTimeout: number | null = null; // Debounce cache saves
 	statusBarItem: HTMLElement | null = null; // Status bar element
@@ -179,6 +187,95 @@ export class TimerModule {
 	projectActiveTimersPath: string | null = null;
 	todayActiveTimersPanel: ActiveTimersPanel | null = null;
 	floatingQuickStartPanel: TimerQuickStartView | null = null;
+
+	/** Per-device (not synced) key for writes the server hasn't acknowledged yet. */
+	private static readonly DAYBOOK_QUEUE_KEY = "fulcrum-daybook-pending-writes";
+
+	/** Start the Daybook store and the polling that keeps this device current. No-op in vault mode. */
+	private initDaybookBackend(): void {
+		if (this.settings.timerBackend !== "daybook") return;
+		const app = this.app as App & {secretStorage?: {getSecret(id: string): string | null}};
+		const getConfig = () => {
+			const url = this.settings.daybookUrl.trim();
+			const token = app.secretStorage?.getSecret(this.settings.daybookTokenSecretId.trim() || "daybook-token");
+			return url && token ? {url, token} : null;
+		};
+		if (!getConfig()) {
+			new Notice(
+				"Fulcrum: time entries are set to Daybook, but the server URL or token isn't set. Open Settings → Fulcrum → Time → Daybook.",
+				12000,
+			);
+		}
+		const store = new DaybookTimeStore({
+			request: async (o) => {
+				const res = await requestUrl({
+					url: o.url,
+					method: o.method,
+					headers: o.headers,
+					body: o.body,
+					contentType: o.headers["Content-Type"],
+					throw: false,
+				});
+				let json: unknown = null;
+				try {
+					json = res.json;
+				} catch {
+					/* empty or non-JSON body (204) */
+				}
+				return {status: res.status, json};
+			},
+			getConfig,
+			loadQueue: () => {
+				const raw = this.app.loadLocalStorage(TimerModule.DAYBOOK_QUEUE_KEY);
+				return Array.isArray(raw) ? (raw as PendingOp[]) : [];
+			},
+			saveQueue: (ops) => this.app.saveLocalStorage(TimerModule.DAYBOOK_QUEUE_KEY, ops.length ? ops : null),
+		});
+		let warnedAuth = false;
+		store.onStatus((status) => {
+			this.daybookStatus = status;
+			this.updateStatusBar();
+			if (status.state === "auth" && !warnedAuth) {
+				warnedAuth = true;
+				new Notice("Fulcrum: Daybook rejected the API token. Check the secret in Settings → Fulcrum → Time → Daybook.", 12000);
+			}
+		});
+		this.daybook = new DaybookTimerBackend(store, (paths, source) => this.onDaybookEntriesChanged(paths, source));
+		setTimerEntryProvider((path) => this.daybook?.entriesFor(path) ?? []);
+		this.register(() => {
+			setTimerEntryProvider(null);
+			store.dispose();
+		});
+		void this.daybook.ensureLoaded();
+		// Timers started or stopped on the phone or another machine show up within seconds; a full reload
+		// every few minutes and whenever the window regains focus catches edits to older entries.
+		const running = window.setInterval(() => void this.daybook?.refreshRunning(), 15_000);
+		const full = window.setInterval(() => void this.daybook?.refreshAll(), 5 * 60_000);
+		this.register(() => {
+			window.clearInterval(running);
+			window.clearInterval(full);
+		});
+		this.host.registerDomEvent(window, "focus", () => void this.daybook?.refreshAll());
+		if (store.pending) void store.flush();
+	}
+
+	/** The Daybook mirror changed: adopt remote changes into `timeData`, then refresh what's on screen. */
+	private onDaybookEntriesChanged(paths: string[], source: "remote" | "local"): void {
+		if (source === "remote") {
+			for (const path of paths) {
+				const entries = (this.daybook?.entriesFor(path) ?? []).map((e) => ({...e, tags: [...e.tags]}));
+				if (entries.length === 0) {
+					this.timeData.delete(path);
+				} else {
+					const totalTimeTracked = entries.filter((e) => e.endTime !== null).reduce((sum, e) => sum + e.duration, 0);
+					this.timeData.set(path, {entries, totalTimeTracked});
+				}
+			}
+		}
+		this.updateStatusBar();
+		for (const path of paths) this.refreshTimerWidgetsForFile(path);
+		this.host.bumpTimerRevision?.();
+	}
 
 	async loadTimerCache(): Promise<void> {
 		const data = await this.loadData();
@@ -448,6 +545,7 @@ export class TimerModule {
 	async onload() {
 		const pluginStartTime = Date.now();
 		await this.loadTimerCache();
+		this.initDaybookBackend();
 		const warmIndex = window.setTimeout(() => {
 			void this.ensureTimerCandidateIndex();
 		}, 3000);
@@ -595,7 +693,7 @@ export class TimerModule {
 					
 					// Create new timer entry with stable ID matching loaded format
 					const newEntry: TimeEntry = {
-						id: `${filePath}-${entryIndex}-${now}`,
+						id: newTimerEntryId(),
 						label: label,
 						startTime: now,
 						endTime: null,
@@ -650,7 +748,7 @@ export class TimerModule {
 					const now = entryTimestampNow();
 					const entryIndex = pageData?.entries.length || 0;
 					const newEntry: TimeEntry = {
-						id: `${filePath}-${entryIndex}-${now}`,
+						id: newTimerEntryId(),
 						label: label,
 						startTime: now,
 						endTime: null,
@@ -837,7 +935,7 @@ export class TimerModule {
 		const now = entryTimestampNow();
 		const entryIndex = pageData.entries.length;
 		const newEntry: TimeEntry = {
-			id: `${notePath}-${entryIndex}-${now}`,
+			id: newTimerEntryId(),
 			label,
 			startTime: now,
 			endTime: null,
@@ -903,6 +1001,7 @@ export class TimerModule {
 	}
 
 	private scheduleTimerEntryReload(filePath: string, delayMs = 800): void {
+		if (this.daybook) return; // entries aren't in the note: nothing to reload when it changes
 		const existing = this.timerEntryReloadHandles.get(filePath);
 		if (existing != null) window.clearTimeout(existing);
 		const id = window.setTimeout(() => {
@@ -1011,6 +1110,18 @@ export class TimerModule {
 		await this.app.vault.modify(file, newContent);
 	}
 
+	/** Short Daybook sync note for the status bar; empty when everything is fine. */
+	private daybookStatusText(): string {
+		if (!this.daybook) return '';
+		const st = this.daybookStatus;
+		switch (st.state) {
+			case 'offline': return st.pending ? `Daybook offline, ${st.pending} pending` : 'Daybook offline';
+			case 'auth': return 'Daybook token rejected';
+			case 'unconfigured': return st.pending ? `Daybook not set up, ${st.pending} pending` : 'Daybook not set up';
+			default: return '';
+		}
+	}
+
 	updateStatusBar() {
 		if (!this.settings.showStatusBar || !this.statusBarItem) {
 			return;
@@ -1027,15 +1138,21 @@ export class TimerModule {
 			}
 		}
 
+		const sync = this.daybookStatusText();
 		if (activeTimers.length === 0) {
-			this.statusBarItem.setText('');
-			this.statusBarItem.hide();
+			if (sync) {
+				this.statusBarItem.setText(sync);
+				this.statusBarItem.show();
+			} else {
+				this.statusBarItem.setText('');
+				this.statusBarItem.hide();
+			}
 		} else if (activeTimers.length === 1) {
 			// Single timer: "{Time Entry Name} - {elapsed time}"
 			const { entry } = activeTimers[0];
 			const elapsed = this.getActiveEntryElapsedMs(entry);
 			const timeText = this.formatTimeForTimerDisplay(elapsed);
-			this.statusBarItem.setText(`${entry.label} - ${timeText}`);
+			this.statusBarItem.setText(`${entry.label} - ${timeText}${sync ? ` · ${sync}` : ''}`);
 			this.statusBarItem.show();
 		} else {
 			// Multiple timers: "{2} timers - {total elapsed time}"
@@ -1044,12 +1161,16 @@ export class TimerModule {
 				totalElapsed += this.getActiveEntryElapsedMs(entry);
 			}
 			const timeText = this.formatTimeForTimerDisplay(totalElapsed);
-			this.statusBarItem.setText(`${activeTimers.length} timers - ${timeText}`);
+			this.statusBarItem.setText(`${activeTimers.length} timers - ${timeText}${sync ? ` · ${sync}` : ''}`);
 			this.statusBarItem.show();
 		}
 	}
 
 	async loadEntriesFromFrontmatter(filePath: string): Promise<void> {
+		if (this.daybook) {
+			await this.daybook.ensureLoaded();
+			return;
+		}
 		const file = this.app.vault.getAbstractFileByPath(filePath);
 		if (!file || !(file instanceof TFile)) return;
 		try {
@@ -2120,7 +2241,7 @@ export class TimerModule {
 			const now = entryTimestampNow();
 			const entryIndex = pageData.entries.length;
 			const newEntry: TimeEntry = {
-				id: `${filePath}-${entryIndex}-${now}`,
+				id: newTimerEntryId(),
 				label: label,
 				startTime: now,
 				endTime: null,
@@ -3811,7 +3932,7 @@ export class TimerModule {
 		const tags = this.getDefaultTags();
 		const idx = pageData.entries.length;
 		const entry: TimeEntry = {
-			id: `${file.path}-${idx}-${now}`,
+			id: newTimerEntryId(),
 			label,
 			startTime: now,
 			endTime: null,
@@ -4152,12 +4273,23 @@ export class TimerModule {
 		return new Date(year, month, day, hour, minute, second).getTime();
 	}
 
+	/** Daybook mode: send this note's `timeData` entries to the server (see {@link DaybookTimerBackend.syncNote}). */
+	private syncEntriesToDaybook(path: string): void {
+		const pageData = this.timeData.get(path);
+		if (!this.daybook || !pageData) return; // no local state for this note: never delete the server's
+		for (const e of pageData.entries) this.coerceEntryTimestamps(e);
+		this.daybook.syncNote(path, pageData.entries);
+	}
+
 	async updateFrontmatter(filePath: string) {
 		const dataPath = this.resolveTimeDataPath(filePath) ?? filePath;
 		const file =
 			this.app.vault.getAbstractFileByPath(filePath) ??
 			this.app.vault.getAbstractFileByPath(dataPath);
 		if (!file || !(file instanceof TFile)) return;
+
+		// Daybook mode: the entries go to the server; the note only keeps its summary fields below.
+		if (this.daybook) this.syncEntriesToDaybook(this.timeData.has(dataPath) ? dataPath : file.path);
 
 		return this.runWithFrontmatterReloadSuppressed(file.path, async () => {
 			const pageData = this.timeData.get(dataPath) ?? this.timeData.get(file.path);
@@ -4187,7 +4319,8 @@ export class TimerModule {
 		const startTimeKey = this.settings.startTimeKey;
 		const endTimeKey = this.settings.endTimeKey;
 		const entriesKey = resolveEntriesWriteKey(this.settings);
-		const entriesStripKeys = new Set(allEntriesReadKeys(this.settings));
+		// Daybook mode leaves any entry arrays already in the note alone (the cleanup script removes them later).
+		const entriesStripKeys = this.daybook ? new Set<string>() : new Set(allEntriesReadKeys(this.settings));
 		const totalTimeKey = this.settings.totalTimeKey;
 
 		// Build the Lapse frontmatter section as a string
@@ -4195,16 +4328,19 @@ export class TimerModule {
 		
 		const formattedStartTime = this.formatTimestampForFrontmatter(startTime);
 		const formattedEndTime = this.formatTimestampForFrontmatter(endTime);
-		if (formattedStartTime) {
+		// Daybook mode writes only the total: a note's own startTime/endTime (a meeting's scheduled time) stays.
+		if (formattedStartTime && !this.daybook) {
 			// Quote so Obsidian keeps these as strings instead of YAML Date objects.
 			lapseFrontmatter += `${startTimeKey}: "${formattedStartTime}"\n`;
 		}
-		if (formattedEndTime) {
+		if (formattedEndTime && !this.daybook) {
 			lapseFrontmatter += `${endTimeKey}: "${formattedEndTime}"\n`;
 		}
 		
-		// TaskNotes-compatible timeEntries (description, startTime, endTime)
-		if (pageData.entries.length > 0) {
+		// TaskNotes-compatible timeEntries (description, startTime, endTime). Not in Daybook mode: entries live on the server.
+		if (this.daybook) {
+			// nothing: no `timeEntries` key is written, and an existing one is preserved
+		} else if (pageData.entries.length > 0) {
 			lapseFrontmatter += `${entriesKey}:\n`;
 			for (const entry of pageData.entries) {
 				const escapedLabel = entry.label.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -4259,8 +4395,11 @@ export class TimerModule {
 					inEntriesArray = false;
 				}
 				
-				// Skip other Lapse fields
-				if (trimmed.startsWith(`${startTimeKey}:`) ||
+				// Skip other Lapse fields. In Daybook mode an existing entry array stays in the note, so only
+				// top-level lines may match: an indented `startTime:` belongs to one of its entries.
+				if (this.daybook) {
+					if (lineIndent === 0 && trimmed.startsWith(`${totalTimeKey}:`)) return false;
+				} else if (trimmed.startsWith(`${startTimeKey}:`) ||
 				    trimmed.startsWith(`${endTimeKey}:`) ||
 				    trimmed.startsWith(`${totalTimeKey}:`)) {
 					return false;
@@ -4308,6 +4447,14 @@ export class TimerModule {
 	}
 
 	async getActiveTimers(): Promise<Array<{ filePath: string; entry: TimeEntry }>> {
+		if (this.daybook) {
+			await this.daybook.ensureLoaded();
+			const rows: Array<{ filePath: string; entry: TimeEntry }> = [];
+			this.timeData.forEach((pageData, filePath) => {
+				for (const entry of pageData.entries) if (isRunningTimerEntry(entry)) rows.push({ filePath, entry });
+			});
+			return this.dedupeActiveTimerRows(rows);
+		}
 		await this.ensureTimerCandidateIndex();
 		const activeTimers: Array<{ filePath: string; entry: TimeEntry }> = [];
 
@@ -4706,6 +4853,7 @@ export class TimerModule {
 	}
 
 	async saveCache() {
+		if (this.daybook) return; // the entry cache is a vault-mode thing; don't write it to the synced data.json
 		// Debounce cache saves to avoid excessive writes
 		if (this.cacheSaveTimeout) {
 			clearTimeout(this.cacheSaveTimeout);
@@ -5051,6 +5199,13 @@ export class TimerModule {
 			return { entries: [], project: null, totalTime: 0 };
 		}
 
+		if (this.daybook) {
+			await this.daybook.ensureLoaded();
+			const entries = this.daybook.entriesFor(filePath);
+			const totalTime = entries.filter((e) => e.endTime !== null).reduce((sum, e) => sum + e.duration, 0);
+			return { entries, project: await this.getProjectFromFrontmatter(filePath), totalTime };
+		}
+
 		// Use Obsidian's metadata cache to get file modification time instantly
 		const fileCache = this.app.metadataCache.getFileCache(file);
 		const currentMtime = file.stat.mtime;
@@ -5090,6 +5245,17 @@ export class TimerModule {
 
 	async getTrackedNotesWithEntries(): Promise<NoteEntryGroup[]> {
 		const results: NoteEntryGroup[] = [];
+		if (this.daybook) {
+			await this.daybook.ensureLoaded();
+			for (const path of this.daybook.paths()) {
+				const file = this.app.vault.getAbstractFileByPath(path);
+				if (!(file instanceof TFile) || this.isFileExcluded(path)) continue;
+				const entries = this.daybook.entriesFor(path);
+				if (entries.length > 0) results.push({ file, entries });
+			}
+			results.sort((a, b) => a.file.path.localeCompare(b.file.path));
+			return results;
+		}
 		const markdownFiles = this.app.vault.getMarkdownFiles();
 
 		for (const file of markdownFiles) {
@@ -8362,7 +8528,7 @@ class TimerCalendarView extends ItemView {
 			}
 			const duration = endTime - startTime;
 			const entry: TimeEntry = {
-				id: `${file.path}-${pageData.entries.length}-${startTime}`,
+				id: newTimerEntryId(),
 				label: label,
 				startTime: startTime,
 				endTime: endTime,

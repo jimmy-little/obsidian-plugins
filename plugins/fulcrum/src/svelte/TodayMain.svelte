@@ -31,11 +31,12 @@
 		collectTodayChecklist,
 		mergeTodayDayEntries,
 	} from "../fulcrum/today/todayTasks";
-	import {buildTodayFeed, jiraActivityFeedItem, todayTaskFeedItem} from "../fulcrum/today/todayFeed";
+	import {buildTodayFeed, todayTaskFeedItem} from "../fulcrum/today/todayFeed";
 	import {fetchJiraTodayActivity} from "../fulcrum/jira/jiraClient";
-	import {sortJiraActivityNewestFirst} from "../fulcrum/jira/jiraFormat";
 	import type {JiraActivityItem} from "../fulcrum/jira/jiraTypes";
 	import {partitionJiraItems} from "../fulcrum/jira/jiraDismiss";
+	import {buildJiraSidebarFeed} from "../fulcrum/jira/jiraSidebar";
+	import type {JiraEpicHeader} from "../fulcrum/jira/jiraTypes";
 	import {taskMatchesViewProjectFilter} from "../fulcrum/utils/viewProjectFilter";
 	import {projectColorMap} from "../fulcrum/utils/calendarEvents";
 	import {formatTodayMasthead, shiftIsoWeek} from "../fulcrum/today/todayWeek";
@@ -70,6 +71,7 @@
 	let atomicNotes: {projectPath: string; note: AtomicNoteRow}[] = [];
 	let notesLoadId = 0;
 	let jiraItems: JiraActivityItem[] = [];
+	let jiraEpicByKey: Record<string, JiraEpicHeader> = {};
 	let jiraError: string | null = null;
 	let jiraLoadId = 0;
 	let showDismissedJira = false;
@@ -183,9 +185,9 @@
 		dailyNotePath: dailyFile?.path ?? null,
 		jiraItems,
 	});
-	/** Standing sidebar list: every fetched row, newest first — not limited to the focal day. */
-	$: jiraSidebarRows = sortJiraActivityNewestFirst(jiraPartition.visible).map(jiraActivityFeedItem);
-	$: jiraDismissedRows = sortJiraActivityNewestFirst(jiraPartition.dismissed).map(jiraActivityFeedItem);
+	/** Standing sidebar list: epic → children; comments nest under their issue when it is assigned. */
+	$: jiraSidebarRows = buildJiraSidebarFeed(jiraPartition.visible, jiraEpicByKey);
+	$: jiraDismissedRows = buildJiraSidebarFeed(jiraPartition.dismissed, jiraEpicByKey);
 
 	$: {
 		void $indexRevision;
@@ -263,6 +265,7 @@
 		const token = plugin.settings.jiraApiToken?.trim() ?? "";
 		if (!email || !token) {
 			jiraItems = [];
+			jiraEpicByKey = {};
 			jiraError = null;
 			return;
 		}
@@ -271,10 +274,12 @@
 			const res = await fetchJiraTodayActivity(email, token);
 			if (id !== jiraLoadId) return;
 			jiraItems = res.items;
+			jiraEpicByKey = res.epicByKey ?? {};
 			jiraError = res.error ?? null;
 		} catch (e) {
 			if (id !== jiraLoadId) return;
 			jiraItems = [];
+			jiraEpicByKey = {};
 			jiraError = e instanceof Error ? e.message : "Could not load Jira activity.";
 		}
 	}

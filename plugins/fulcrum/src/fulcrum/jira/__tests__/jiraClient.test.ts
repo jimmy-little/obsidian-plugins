@@ -173,6 +173,65 @@ describe("fetchJiraTodayActivity", () => {
 		expect(result.error).toBeTruthy();
 	});
 
+	it("fetches epic headers when assigned children reference an epic not in the inbox", async () => {
+		mockedRequestUrl.mockImplementation((request) => {
+			const params = request as RequestUrlParam;
+			const {url} = params;
+			if (url.endsWith("/rest/api/3/myself")) {
+				return jsonResponse(200, {accountId: ACCOUNT_ID});
+			}
+			if (url.includes("/rest/api/3/search/jql?")) {
+				const jql = new URL(url).searchParams.get("jql") ?? "";
+				if (jql.includes("assignee = currentUser()")) {
+					return jsonResponse(200, {
+						issues: [
+							{
+								key: "TAXONOMY-2",
+								fields: {
+									summary: "Child bug",
+									updated: "2026-11-17T10:00:00.000Z",
+									issuetype: {name: "Bug", hierarchyLevel: 0},
+									customfield_10014: "TAXONOMY-1",
+								},
+							},
+						],
+					});
+				}
+				if (jql.includes('key in ("TAXONOMY-1")')) {
+					return jsonResponse(200, {
+						issues: [
+							{
+								key: "TAXONOMY-1",
+								fields: {
+									summary: "Parent epic",
+									updated: "2026-11-16T09:00:00.000Z",
+									issuetype: {name: "Epic", hierarchyLevel: 1},
+								},
+							},
+						],
+					});
+				}
+				return jsonResponse(200, {issues: []});
+			}
+			throw new Error(`unexpected request: ${url}`);
+		});
+
+		const result = await fetchJiraTodayActivity(EMAIL, TOKEN);
+		expect(result.error).toBeUndefined();
+		expect(result.items).toHaveLength(1);
+		expect(result.items[0]).toMatchObject({
+			issueKey: "TAXONOMY-2",
+			epicKey: "TAXONOMY-1",
+			issueTypeName: "Bug",
+		});
+		expect(result.epicByKey?.["TAXONOMY-1"]).toEqual({
+			issueKey: "TAXONOMY-1",
+			issueTitle: "Parent epic",
+			timestampIso: "2026-11-16T09:00:00.000Z",
+			url: "https://deept.atlassian.net/browse/TAXONOMY-1",
+		});
+	});
+
 	it("combines assigned tickets with mention comments, scoped and within the lookback window", async () => {
 		const now = Date.now();
 		const recentIso = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();

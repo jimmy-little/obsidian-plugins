@@ -10055,6 +10055,10 @@ button.orbit-heatmap-day-modal__link:hover {
 	grid-template-columns: var(--fulcrum-today-icon) minmax(0, 1fr) auto;
 }
 
+.fulcrum-today__feed-row--clockless.fulcrum-today__feed-row--jira-nested {
+	padding-left: calc(0.45rem + var(--fulcrum-jira-indent-depth, 0) * 0.85rem);
+}
+
 .fulcrum-today__feed-row--multiline {
 	align-items: start;
 }

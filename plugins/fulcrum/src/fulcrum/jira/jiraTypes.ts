@@ -17,6 +17,21 @@ export interface JiraActivityItem {
 	url: string;
 	/** Plain-text excerpt, comments only. */
 	commentExcerpt?: string;
+	/** Jira `issuetype.name` when known (assigned-ticket fetch). */
+	issueTypeName?: string;
+	hierarchyLevel?: number | null;
+	/** Epic key this issue belongs under (`customfield_10014` / epic parent). */
+	epicKey?: string | null;
+	/** Sub-task parent issue key when applicable. */
+	parentIssueKey?: string | null;
+}
+
+/** Epic metadata fetched when children are assigned but the epic itself is not. */
+export interface JiraEpicHeader {
+	issueKey: string;
+	issueTitle: string;
+	timestampIso: string;
+	url: string;
 }
 
 export interface JiraConnectionResult {
@@ -26,5 +41,7 @@ export interface JiraConnectionResult {
 
 export interface JiraActivityResult {
 	items: JiraActivityItem[];
+	/** Epics referenced by assigned children but not in `items` as tickets. */
+	epicByKey?: Record<string, JiraEpicHeader>;
 	error?: string;
 }

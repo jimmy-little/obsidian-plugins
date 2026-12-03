@@ -216,12 +216,23 @@ function localDateIsoFromMs(ms: number): string {
 	return `${y}-${mo}-${day}`;
 }
 
+/**
+ * When time entries live on the Daybook server, entries aren't in the notes' frontmatter. The timer module
+ * registers a provider (path → entries held in memory) and every caller of {@link readTimerEntriesFromFm}
+ * that passes a path gets those instead, with no change at the call sites. Null restores the frontmatter.
+ */
+let entryProvider: ((filePath: string) => TimeEntry[]) | null = null;
+export function setTimerEntryProvider(provider: ((filePath: string) => TimeEntry[]) | null): void {
+	entryProvider = provider;
+}
+
 /** Read and merge timer entries from all configured frontmatter keys. */
 export function readTimerEntriesFromFm(
 	fm: Record<string, unknown> | undefined,
 	timer: TimerSettings,
 	filePath = "",
 ): TimeEntry[] {
+	if (entryProvider && filePath) return entryProvider(filePath);
 	if (!fm) return [];
 	const merged: TimeEntry[] = [];
 	for (const key of allEntriesReadKeys(timer)) {
