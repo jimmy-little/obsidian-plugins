@@ -33,7 +33,10 @@ import {
 	VIEW_PROJECT_MANAGER,
 	VIEW_QUICK_START,
 	VIEW_TIMELINE,
+	VIEW_DAYBOOK_TIMELINE,
 } from "./fulcrum/constants";
+import {DaybookTimelineView} from "./daybook/view";
+import {revealOrCreateDaybookTimeline} from "./daybook/openDaybookTimeline";
 import {
 	AddMilestoneModal,
 	ChangeProjectStatusModal,
@@ -212,6 +215,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		this.registerView(VIEW_ACTIVE_TIMERS, (leaf) => new ActiveTimersView(leaf, this));
 		this.registerView(VIEW_QUICK_START, (leaf) => new QuickStartView(leaf, this));
 		this.registerView(VIEW_FLOATING_TIMERS, (leaf) => new FloatingTimersView(leaf, this));
+		this.registerView(VIEW_DAYBOOK_TIMELINE, (leaf) => new DaybookTimelineView(leaf, this));
 		registerOrbitViews(this);
 
 		try {
@@ -337,6 +341,13 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			name: "Open Today",
 			callback: () => {
 				void this.openToday();
+			},
+		});
+		this.addCommand({
+			id: "open-daybook-timeline",
+			name: "Open Daybook timeline",
+			callback: () => {
+				void revealOrCreateDaybookTimeline(this.app);
 			},
 		});
 		this.addCommand({

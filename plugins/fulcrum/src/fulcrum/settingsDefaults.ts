@@ -147,6 +147,15 @@ export interface FulcrumSettings {
 	taskNotesHttpApiToken: string;
 
 	/**
+	 * Daybook unified timeline (docs/notes/unified-timeline-design.md, in the Daybook repo): a
+	 * read-only pane over GET /v1/timeline/range. Bearer-token auth, same scheme the Daybook phone
+	 * app and widget use. No offline queue — this plugin never writes to Daybook.
+	 */
+	daybookEnabled: boolean;
+	daybookServerUrl: string;
+	daybookToken: string;
+
+	/**
 	 * Jira Cloud credentials (Basic auth: email + API token — Cloud does not accept a bare Bearer
 	 * token). Site is fixed to https://deept.atlassian.net (see `jira/jiraFormat.ts`). Read-only:
 	 * tickets assigned to the account (TAXONOMY and UCP/Core Library) and comments @mentioning it on any project.
@@ -467,6 +476,10 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	taskNotesHttpApiEnabled: false,
 	taskNotesHttpApiBaseUrl: "http://localhost:8080",
 	taskNotesHttpApiToken: "",
+
+	daybookEnabled: false,
+	daybookServerUrl: "http://localhost:8787",
+	daybookToken: "",
 
 	jiraEmail: "",
 	jiraApiToken: "",

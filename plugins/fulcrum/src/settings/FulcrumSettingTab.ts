@@ -1,6 +1,7 @@
 import {App, PluginSettingTab} from "obsidian";
 import type FulcrumPlugin from "../main";
 import type {SettingsContext, SettingsTabId, SettingsTabRender} from "./settingsContext";
+import {renderDaybookTab} from "./tabs/daybook";
 import {renderIndexingTab} from "./tabs/indexing";
 import {renderIntegrationsTab} from "./tabs/integrations";
 import {renderMetadataTab} from "./tabs/metadata";
@@ -21,6 +22,7 @@ const TAB_DEFS: {id: SettingsTabId; label: string; render: SettingsTabRender}[] 
 	{id: "timer", label: "Timer", render: renderTimerTab},
 	{id: "orbit", label: "Orbit", render: renderOrbitTab},
 	{id: "integrations", label: "Integrations", render: renderIntegrationsTab},
+	{id: "daybook", label: "Daybook", render: renderDaybookTab},
 ];
 
 export class FulcrumSettingTab extends PluginSettingTab {

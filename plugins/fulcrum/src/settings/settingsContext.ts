@@ -9,7 +9,8 @@ export type SettingsTabId =
 	| "views"
 	| "timer"
 	| "orbit"
-	| "integrations";
+	| "integrations"
+	| "daybook";
 
 export interface SettingsContext {
 	plugin: FulcrumPlugin;
