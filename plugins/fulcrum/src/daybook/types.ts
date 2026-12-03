@@ -63,8 +63,18 @@ export interface DaybookRangeQuery {
 
 /** `daybook-cal events` output — see spikes/calendar-bridge/cli/Sources/daybook-cal/main.swift. */
 export interface DaybookCalendarEvent {
-	/** `calendarItemExternalIdentifier` — stable across every occurrence of a recurring series. */
+	/**
+	 * `calendarItemExternalIdentifier`. Kept for reference/debugging only — confirmed 2026-12-02 that
+	 * it's NOT stable (it's reissued when a CalDAV/Exchange account is re-added to a Mac, even for a
+	 * non-recurring event). Match meeting notes on `content_id` instead.
+	 */
 	id: string;
+	/**
+	 * MD5 of `"yyyy-MM-ddTHHmm-Title"` (this occurrence's local date/time + trimmed title) — the exact
+	 * same string the meeting-note Shortcut already uses as the note's filename, so both sides compute
+	 * it identically with no dependency on any calendar backend's own bookkeeping.
+	 */
+	content_id: string;
 	title: string;
 	/** ISO 8601. Original start of this occurrence; stays put if only this occurrence is moved. */
 	occurrence: string;
@@ -98,6 +108,7 @@ export type DaybookCalendarStatus =
 export interface DaybookMeetingNote {
 	path: string;
 	title: string;
+	/** Frontmatter `event_id` — MD5 of the note's own filename stem; compare against an event's `content_id`. */
 	eventId: string;
 	/** ISO 8601 or any Date-parseable string, from frontmatter `startTime`. */
 	startTime: string | null;
@@ -110,5 +121,5 @@ export interface DaybookMeetingCard {
 	event: DaybookCalendarEvent | null;
 	note: DaybookMeetingNote | null;
 	/** Why `note` was chosen, or why nothing matched — surfaced in the UI, not just for debugging. */
-	matchReason: "event_id_and_time" | "event_id_and_date" | "unmatched_note" | "unmatched_event";
+	matchReason: "content_id" | "title_and_date" | "unmatched_note" | "unmatched_event";
 }

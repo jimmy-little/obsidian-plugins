@@ -160,9 +160,9 @@ export class DaybookTimelineView extends ItemView {
 		const body = section.createDiv();
 		body.createEl("p", {
 			text: "Calendar events never leave this computer. Matches a meeting note to an event by " +
-				"event_id + start time, then event_id + same day; never by event_id alone (a recurring " +
-				"series shares one id). This merge is temporary client-side logic — it moves server-side " +
-				"once Daybook's vault_items phase lands.",
+				"content_id (a hash of the note's own filename), falling back to title + same day. This " +
+				"merge is temporary client-side logic — it moves server-side once Daybook's vault_items " +
+				"phase lands.",
 			cls: "fulcrum-muted",
 		});
 		if (!Platform.isDesktopApp) {
@@ -218,7 +218,7 @@ export class DaybookTimelineView extends ItemView {
 		row.createEl("strong", {text: title});
 		row.createSpan({text: `  ${when}`, cls: "fulcrum-muted"});
 		const statusText =
-			card.matchReason === "event_id_and_time" || card.matchReason === "event_id_and_date"
+			card.matchReason === "content_id" || card.matchReason === "title_and_date"
 				? "linked note"
 				: card.matchReason === "unmatched_event"
 					? "no note yet"

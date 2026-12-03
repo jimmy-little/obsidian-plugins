@@ -4,7 +4,8 @@ import type {DaybookCalendarEvent, DaybookMeetingNote} from "../types";
 
 function event(partial: Partial<DaybookCalendarEvent>): DaybookCalendarEvent {
 	return {
-		id: "ev-1",
+		id: "raw-platform-id-not-used-for-matching",
+		content_id: "041bdbc71213910ab3a60fff31db24ca",
 		title: "Standup",
 		occurrence: "2026-12-02T17:00:00Z",
 		start: "2026-12-02T17:00:00Z",
@@ -21,7 +22,7 @@ function note(partial: Partial<DaybookMeetingNote>): DaybookMeetingNote {
 	return {
 		path: "35 Tasks/Meetings/standup.md",
 		title: "Standup",
-		eventId: "ev-1",
+		eventId: "041bdbc71213910ab3a60fff31db24ca",
 		startTime: "2026-12-02T17:00:00Z",
 		occurrence: null,
 		...partial,
@@ -29,37 +30,41 @@ function note(partial: Partial<DaybookMeetingNote>): DaybookMeetingNote {
 }
 
 describe("matchMeetingNotes", () => {
-	it("matches by event_id + exact start time", () => {
+	it("matches by content_id", () => {
 		const cards = matchMeetingNotes([event({})], [note({})]);
 		expect(cards).toHaveLength(1);
-		expect(cards[0].matchReason).toBe("event_id_and_time");
+		expect(cards[0].matchReason).toBe("content_id");
 		expect(cards[0].note?.path).toBe("35 Tasks/Meetings/standup.md");
 	});
 
-	it("matches by event_id + occurrence when startTime isn't the event's own start (occurrence moved)", () => {
-		const ev = event({start: "2026-12-02T18:00:00Z", occurrence: "2026-12-02T17:00:00Z"});
-		const n = note({startTime: "2026-12-02T17:00:00Z"});
+	it("ignores the raw platform id entirely, even when it happens to match", () => {
+		// Confirmed 2026-12-02: calendarItemExternalIdentifier gets reissued on account re-add, so it must
+		// never be trusted for matching — only content_id (and the title+date fallback) count. Different
+		// titles here so the title+date fallback can't paper over a wrongly-ignored id match either.
+		const ev = event({id: "same-raw-id", content_id: "different-content-id", title: "Standup"});
+		const n = note({eventId: "same-raw-id", title: "Not The Same Meeting"});
 		const cards = matchMeetingNotes([ev], [n]);
-		expect(cards[0].matchReason).toBe("event_id_and_time");
+		expect(cards).toHaveLength(2);
+		expect(cards.map((c) => c.matchReason).sort()).toEqual(["unmatched_event", "unmatched_note"]);
 	});
 
-	it("falls back to same event_id + same local date when the time doesn't line up", () => {
-		const ev = event({occurrence: "2026-12-02T17:00:00Z"});
-		const n = note({startTime: "2026-12-02T09:00:00Z"}); // same day, different time (note edited after the fact)
+	it("falls back to title + same local date when content_id doesn't match (event rescheduled by a few minutes)", () => {
+		const ev = event({content_id: "freshly-computed-hash", occurrence: "2026-12-02T17:10:00Z"});
+		const n = note({eventId: "stale-hash-from-when-the-note-was-written", startTime: "2026-12-02T17:00:00Z"});
 		const cards = matchMeetingNotes([ev], [n]);
-		expect(cards[0].matchReason).toBe("event_id_and_date");
+		expect(cards[0].matchReason).toBe("title_and_date");
 	});
 
-	it("never matches on event_id alone across different days (recurring series)", () => {
-		const ev = event({occurrence: "2026-12-09T17:00:00Z", start: "2026-12-09T17:00:00Z"});
-		const n = note({startTime: "2026-12-02T17:00:00Z"}); // last week's occurrence's note
+	it("doesn't match on title alone across different days (recurring series)", () => {
+		const ev = event({content_id: "this-weeks-hash", occurrence: "2026-12-09T17:00:00Z"});
+		const n = note({eventId: "last-weeks-hash", startTime: "2026-12-02T17:00:00Z"}); // last week's occurrence's note
 		const cards = matchMeetingNotes([ev], [n]);
 		expect(cards).toHaveLength(2);
 		expect(cards.map((c) => c.matchReason).sort()).toEqual(["unmatched_event", "unmatched_note"]);
 	});
 
 	it("leaves an event with no matching note as unmatched_event", () => {
-		const cards = matchMeetingNotes([event({id: "ev-2"})], []);
+		const cards = matchMeetingNotes([event({content_id: "nobody-has-this-hash"})], []);
 		expect(cards[0]).toMatchObject({event: expect.anything(), note: null, matchReason: "unmatched_event"});
 	});
 
@@ -68,13 +73,14 @@ describe("matchMeetingNotes", () => {
 		expect(cards[0]).toMatchObject({event: null, note: expect.anything(), matchReason: "unmatched_note"});
 	});
 
-	it("doesn't double-assign one note to two events sharing its event_id", () => {
-		const ev1 = event({id: "ev-1", occurrence: "2026-12-02T17:00:00Z", start: "2026-12-02T17:00:00Z"});
-		const ev2 = event({id: "ev-1", occurrence: "2026-12-09T17:00:00Z", start: "2026-12-09T17:00:00Z"});
-		const n = note({startTime: "2026-12-02T17:00:00Z"});
+	it("doesn't double-assign one note to two events sharing a title+date fallback candidate", () => {
+		const ev1 = event({content_id: "matches-the-note", occurrence: "2026-12-02T17:00:00Z"});
+		const ev2 = event({content_id: "does-not-match-anything", occurrence: "2026-12-02T18:00:00Z"});
+		const n = note({eventId: "matches-the-note", startTime: "2026-12-02T17:00:00Z"});
 		const cards = matchMeetingNotes([ev1, ev2], [n]);
 		const matched = cards.filter((c) => c.note !== null);
 		expect(matched).toHaveLength(1);
 		expect(matched[0].event?.occurrence).toBe("2026-12-02T17:00:00Z");
+		expect(matched[0].matchReason).toBe("content_id");
 	});
 });

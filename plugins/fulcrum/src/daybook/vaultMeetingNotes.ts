@@ -19,9 +19,17 @@ export function findMeetingNotes(app: App): DaybookMeetingNote[] {
 		if (typeof eventId !== "string" || !eventId) continue;
 		const startTime = typeof fm?.startTime === "string" ? fm.startTime : null;
 		const occurrence = typeof fm?.occurrence === "string" ? fm.occurrence : null;
+		// The meeting-note Shortcut's title field is `entry` (see docs/notes/time-design.md in the
+		// Daybook repo), not `title` — these notes have no `title` key at all, so checking only `title`
+		// silently fell back to the filename (which is "yyyy-MM-ddTHHmm-Title", not just the title) and
+		// broke the title+same-date fallback match in meetingMatch.ts (confirmed 2026-12-02).
+		const title =
+			(typeof fm?.entry === "string" && fm.entry.trim()) ||
+			(typeof fm?.title === "string" && fm.title.trim()) ||
+			file.basename;
 		notes.push({
 			path: file.path,
-			title: typeof fm?.title === "string" && fm.title ? fm.title : file.basename,
+			title,
 			eventId,
 			startTime,
 			occurrence,

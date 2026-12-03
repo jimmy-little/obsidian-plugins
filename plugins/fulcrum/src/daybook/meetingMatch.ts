@@ -6,20 +6,21 @@ function localDate(iso: string): string {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function sameInstant(a: string | null, b: string): boolean {
-	if (!a) return false;
-	const ta = Date.parse(a);
-	const tb = Date.parse(b);
-	return Number.isFinite(ta) && Number.isFinite(tb) && ta === tb;
-}
-
 /**
  * Matches meeting notes to calendar events per docs/notes/unified-timeline-design.md's rule, in
- * order, and NEVER on `event_id` alone (a recurring series shares one id across every occurrence):
+ * order:
  *
- *   1. same event_id AND the note's startTime equals the event's start (or its occurrence)
- *   2. same event_id on the same local date (covers one occurrence moved after the note was written)
+ *   1. the note's event_id equals the event's content_id (MD5 of "yyyy-MM-ddTHHmm-Title" — the
+ *      note's own filename stem, computed the same way by the meeting-note Shortcut and by
+ *      daybook-cal; see types.ts). Exact by construction: title and occurrence time are both baked
+ *      into the hash, so this never needs a separate time check the way a raw platform id would.
+ *   2. same title (trimmed) on the same local date (covers the note's own meeting being renamed or
+ *      moved by a few minutes after the Shortcut ran, which changes the hash)
  *   3. otherwise unmatched (the UI offers "link to event" on either side)
+ *
+ * (Confirmed 2026-12-02: EventKit's `calendarItemExternalIdentifier` is NOT a safe match key — it's
+ * reissued whenever a CalDAV/Exchange account is re-added to a Mac, for recurring AND one-off events
+ * alike. That's why content_id exists; don't reintroduce id-based matching.)
  *
  * One event matches at most one note (first rule-1 hit wins, then first rule-2 hit among what's
  * left); a note that matches nothing, and an event that matches nothing, both come back as their
@@ -33,21 +34,19 @@ export function matchMeetingNotes(
 	const cards: DaybookMeetingCard[] = [];
 
 	for (const event of events) {
-		const candidates = [...unmatchedNotes].filter((n) => n.eventId === event.id);
-
-		const byTime = candidates.find(
-			(n) => sameInstant(n.startTime, event.start) || sameInstant(n.startTime, event.occurrence),
-		);
-		if (byTime) {
-			unmatchedNotes.delete(byTime);
-			cards.push({event, note: byTime, matchReason: "event_id_and_time"});
+		const byContentId = [...unmatchedNotes].find((n) => n.eventId === event.content_id);
+		if (byContentId) {
+			unmatchedNotes.delete(byContentId);
+			cards.push({event, note: byContentId, matchReason: "content_id"});
 			continue;
 		}
 
-		const byDate = candidates.find((n) => n.startTime && localDate(n.startTime) === localDate(event.occurrence));
-		if (byDate) {
-			unmatchedNotes.delete(byDate);
-			cards.push({event, note: byDate, matchReason: "event_id_and_date"});
+		const byTitleAndDate = [...unmatchedNotes].find(
+			(n) => n.title.trim() === event.title.trim() && n.startTime && localDate(n.startTime) === localDate(event.occurrence),
+		);
+		if (byTitleAndDate) {
+			unmatchedNotes.delete(byTitleAndDate);
+			cards.push({event, note: byTitleAndDate, matchReason: "title_and_date"});
 			continue;
 		}
 
