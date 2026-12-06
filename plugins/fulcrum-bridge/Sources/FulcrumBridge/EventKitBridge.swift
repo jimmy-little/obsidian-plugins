@@ -32,6 +32,9 @@ struct BridgeCalendar: Codable {
 	let id: String
 	let title: String
 	let color: String?
+	/// Account the calendar belongs to (EKSource), e.g. "iCloud" or a Google address.
+	let sourceId: String?
+	let sourceTitle: String?
 }
 
 struct BridgeEvent: Codable {
@@ -301,6 +304,8 @@ final class EventKitBridge: @unchecked Sendable {
 					id: cal.calendarIdentifier,
 					title: cal.title,
 					color: Self.hexColor(cal.cgColor),
+					sourceId: cal.source?.sourceIdentifier,
+					sourceTitle: cal.source?.title,
 				)
 			}
 		}

@@ -10808,6 +10808,28 @@ button.fulcrum-today__feed-body:focus-visible {
 	flex: 1 1 auto;
 }
 
+/* Settings: calendar pickers grouped by account */
+.fulcrum-bridge-calendar-group + .fulcrum-bridge-calendar-group {
+	margin-top: var(--size-4-4);
+}
+.fulcrum-bridge-calendar-group-title {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	padding-bottom: var(--size-4-1);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+.fulcrum-bridge-calendar-dot {
+	display: inline-block;
+	width: 0.6em;
+	height: 0.6em;
+	border-radius: 50%;
+	margin-right: 0.5em;
+	vertical-align: middle;
+}
+
 /*
  * Shared “suite people” UI — portrait cards + inline pills.
  * Used by Fulcrum (related people, companion chrome, markdown people links) and
