@@ -79,6 +79,7 @@ export function horizonRecurringOccurrenceDates(
 			complete,
 			skipped,
 			1,
+			today,
 		);
 		if (upcoming[0]) result.push(upcoming[0]);
 	}

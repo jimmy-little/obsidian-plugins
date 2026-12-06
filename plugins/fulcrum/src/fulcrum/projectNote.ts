@@ -105,6 +105,123 @@ export function splitLogSectionIntoBlocks(section: string): string[] {
 	return blocks;
 }
 
+/** Line range `[start, end)` of the log bullet whose first line equals `rawLine`, within the log section. */
+function locateLogBlock(
+	lines: string[],
+	headingLine: string,
+	rawLine: string,
+): {start: number; end: number} | null {
+	const heading = headingLine.trim();
+	if (!heading) return null;
+	const headLine = lines.findIndex((l) => l.includes(heading));
+	if (headLine === -1) return null;
+	let sectionEnd = lines.length;
+	for (let i = headLine + 1; i < lines.length; i++) {
+		if (/^##[ \t]/.test(lines[i]!)) {
+			sectionEnd = i;
+			break;
+		}
+	}
+	const want = rawLine.trimEnd();
+	for (let i = headLine + 1; i < sectionEnd; i++) {
+		if (lines[i]!.trimEnd() !== want) continue;
+		let end = i + 1;
+		while (end < sectionEnd && (lines[end]!.trim() === "" || /^\s/.test(lines[end]!))) end++;
+		while (end > i + 1 && lines[end - 1]!.trim() === "") end--;
+		return {start: i, end};
+	}
+	return null;
+}
+
+function replaceLogBulletText(line: string, text: string): string {
+	const stamped = line.match(/^(\s*[-*]\s*<!--\s*fulcrum-log:\d+\s*-->)(.*)$/);
+	if (stamped) {
+		const rest = stamped[2]!;
+		const sep = rest.indexOf(" — ");
+		return sep === -1
+			? `${stamped[1]}${text}`
+			: `${stamped[1]}${rest.slice(0, sep + 3)}${text}`;
+	}
+	const legacy = line.match(/^(\s*[-*]\s*.+?\s+—\s+)(.+)$/);
+	if (legacy) return `${legacy[1]}${text}`;
+	const plain = line.match(/^(\s*[-*]\s+)/);
+	return `${plain?.[1] ?? "- "}${text}`;
+}
+
+/**
+ * Replace the text of one log entry (the bullet after the `stamp — ` separator and any
+ * `entry::` field). Returns null when the entry's bullet line is not found under the log heading.
+ */
+export function editLogEntryInBody(
+	body: string,
+	headingLine: string,
+	rawLine: string,
+	newText: string,
+): string | null {
+	const text = newText.replace(/\s+/g, " ").trim();
+	const lines = body.split("\n");
+	const range = locateLogBlock(lines, headingLine, rawLine);
+	if (!range) return null;
+	lines[range.start] = replaceLogBulletText(lines[range.start]!, text);
+	for (let i = range.start + 1; i < range.end; i++) {
+		const m = lines[i]!.match(/^(\s+entry::\s*)(.*)$/);
+		if (m) lines[i] = `${m[1]}${text}`;
+	}
+	return lines.join("\n");
+}
+
+/** Remove one log entry block. Returns null when the entry's bullet line is not found. */
+export function deleteLogEntryFromBody(
+	body: string,
+	headingLine: string,
+	rawLine: string,
+): string | null {
+	const lines = body.split("\n");
+	const range = locateLogBlock(lines, headingLine, rawLine);
+	if (!range) return null;
+	lines.splice(range.start, range.end - range.start);
+	// Avoid leaving two consecutive blank lines where the block was.
+	if (
+		range.start > 0 &&
+		lines[range.start - 1]!.trim() === "" &&
+		(lines[range.start] ?? "").trim() === ""
+	) {
+		lines.splice(range.start, 1);
+	}
+	return lines.join("\n");
+}
+
+export async function editFulcrumProjectLogEntry(
+	app: App,
+	projectFile: TFile,
+	headingLine: string,
+	rawLine: string,
+	newText: string,
+): Promise<boolean> {
+	let ok = false;
+	await app.vault.process(projectFile, (body) => {
+		const next = editLogEntryInBody(body, headingLine, rawLine, newText);
+		ok = next != null;
+		return next ?? body;
+	});
+	return ok;
+}
+
+export async function deleteFulcrumProjectLogEntry(
+	app: App,
+	projectFile: TFile,
+	headingLine: string,
+	rawLine: string,
+): Promise<boolean> {
+	let ok = false;
+	await app.vault.process(projectFile, (body) => {
+		const next = deleteLogEntryFromBody(body, headingLine, rawLine);
+		ok = next != null;
+		return next ?? body;
+	});
+	return ok;
+}
+
 /** Wikilink target for a project note file. */
 export function projectFileWikilink(app: App, projectFile: TFile): string {
 	const lt =

@@ -13,6 +13,7 @@
 	} from "../fulcrum/taskCardInteractions";
 	import {showFulcrumTaskContextMenu} from "../fulcrum/taskContextMenu";
 	import {showJiraRowContextMenu} from "../fulcrum/jira/jiraContextMenu";
+	import {jiraIssueTypeIcon} from "../fulcrum/jira/jiraHierarchy";
 	import {setCalendarTaskDragActive, timerRevision} from "../fulcrum/stores";
 	import {
 		FULCRUM_CALENDAR_TASK_MIME,
@@ -58,6 +59,13 @@
 		item.externalUrl != null ||
 		(item.filePath != null && item.filePath.length > 0);
 	$: canToggleStatus = Platform.isDesktop && item.kind === "task" && item.task != null;
+	$: feedRowStyle = (() => {
+		const parts: string[] = [];
+		if (accent) parts.push(`--fulcrum-today-accent: ${accent}`);
+		const depth = item.indentDepth ?? 0;
+		if (depth > 0) parts.push(`--fulcrum-jira-indent-depth: ${depth}`);
+		return parts.length > 0 ? parts.join("; ") : undefined;
+	})();
 
 	function feedAccent(row: TodayFeedItem, colors: Map<string, string>): string | null {
 		if (row.kind === "calendar" && row.calendarColor?.trim()) {
@@ -89,7 +97,7 @@
 			case "daily":
 				return "book-open";
 			case "jiraTicket":
-				return "ticket";
+				return jiraIssueTypeIcon(row.issueTypeName);
 			case "jiraComment":
 				return "message-square";
 			default:
@@ -264,11 +272,12 @@
 	class:fulcrum-today__feed-row--clockless={!showClock}
 	class:fulcrum-today__feed-row--multiline={item.subtitleMultiline === true}
 	class:fulcrum-today__feed-row--dismissed={dimmed}
+	class:fulcrum-today__feed-row--jira-nested={(item.indentDepth ?? 0) > 0}
 	class:fulcrum-today__feed-row--done={done}
 	class:fulcrum-today__feed-row--ghost={item.isGhostOccurrence === true}
 	class:fulcrum-today__feed-row--marker={item.kind === "hourMarker"}
 	class:fulcrum-today__feed-row--drop={dropHover}
-	style={accent ? `--fulcrum-today-accent: ${accent}` : undefined}
+	style={feedRowStyle}
 	role="group"
 	aria-label={item.kind === "hourMarker" ? timeLabel : item.title}
 	draggable={draggableKind ? "true" : "false"}

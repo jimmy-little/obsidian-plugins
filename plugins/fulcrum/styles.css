@@ -296,6 +296,10 @@ If your plugin does not need CSS, delete this file.
 	background: transparent;
 }
 
+.fulcrum-project-banner--solid {
+	border: 1px solid color-mix(in srgb, var(--fulcrum-accent, var(--interactive-accent)) 30%, var(--background-modifier-border));
+}
+
 .fulcrum-project-banner--image .fulcrum-project-banner__img {
 	position: absolute;
 	inset: 0;
@@ -480,6 +484,37 @@ If your plugin does not need CSS, delete this file.
 	letter-spacing: 0.06em;
 }
 
+.fulcrum-project-banner__activity-graph-row {
+	display: flex;
+	align-items: flex-end;
+	gap: 0.65rem;
+	width: 100%;
+	margin-top: 0.6rem;
+}
+
+.fulcrum-project-banner__activity-graph {
+	flex: 1 1 auto;
+	display: flex;
+	align-items: flex-end;
+	gap: 1px;
+	height: 2.25rem;
+	min-width: 0;
+}
+
+.fulcrum-activity-bars__bar {
+	flex: 1 1 0;
+	min-width: 1px;
+	border-radius: 1.5px 1.5px 0 0;
+}
+
+.fulcrum-project-banner__activity-graph-label {
+	flex: 0 0 auto;
+	padding-bottom: 0.1rem;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	white-space: nowrap;
+}
+
 .fulcrum-project-banner__inner--on-dark .fulcrum-project-banner__area {
 	color: rgba(255, 255, 255, 0.82);
 	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -498,11 +533,13 @@ If your plugin does not need CSS, delete this file.
 
 .fulcrum-project-banner__related-row {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
 	gap: 0.2rem 0.25rem;
 	min-height: 0;
 	line-height: 1.2;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
 }
 
 .fulcrum-project-related-pill {
@@ -675,35 +712,34 @@ span.fulcrum-project-related-pill {
 	line-height: 1.2;
 	padding: 0.22rem 0.55rem;
 	border-radius: 2em;
+	background: transparent;
 	border: 1px solid transparent;
 }
 
 .fulcrum-status-pill--jira[data-fulcrum-status="active"] {
-	background: #00875a;
-	color: #fff;
-	border-color: rgba(0, 0, 0, 0.12);
+	color: var(--color-green, #1a9d6c);
+	border-color: color-mix(in srgb, var(--color-green, #1a9d6c) 55%, transparent);
 }
 
 .fulcrum-status-pill--jira[data-fulcrum-status="done"] {
-	background: #626f86;
-	color: #fff;
-}
-
-.fulcrum-status-pill--jira[data-fulcrum-status="blocked"] {
-	background: #de350b;
-	color: #fff;
-}
-
-.fulcrum-status-pill--jira[data-fulcrum-status="neutral"] {
-	background: color-mix(in srgb, var(--background-modifier-border) 55%, var(--background-secondary));
-	color: var(--text-normal);
+	color: var(--text-muted);
 	border-color: var(--background-modifier-border);
 }
 
-.fulcrum-project-banner__inner--on-dark .fulcrum-status-pill--jira[data-fulcrum-status="neutral"] {
-	background: rgba(255, 255, 255, 0.16);
-	color: rgba(255, 255, 255, 0.95);
-	border-color: rgba(255, 255, 255, 0.28);
+.fulcrum-status-pill--jira[data-fulcrum-status="blocked"] {
+	color: var(--color-red, #e0352b);
+	border-color: color-mix(in srgb, var(--color-red, #e0352b) 55%, transparent);
+}
+
+.fulcrum-status-pill--jira[data-fulcrum-status="neutral"] {
+	color: var(--text-muted);
+	border-color: var(--background-modifier-border);
+}
+
+/* Legible outline pill over a busy banner image. */
+.fulcrum-project-banner__inner--on-dark .fulcrum-status-pill--jira {
+	background: color-mix(in srgb, black 42%, transparent);
+	backdrop-filter: blur(2px);
 }
 
 /* Banner action buttons: readable on image / solid / plain */
@@ -856,11 +892,11 @@ span.fulcrum-project-related-pill {
 
 .fulcrum-project-tabs {
 	display: flex;
-	align-items: flex-start;
-	justify-content: center;
-	gap: 0.2rem;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 1.1rem;
 	margin: 0;
-	padding: 0 0.75rem;
+	padding: 0 0.1rem;
 	overflow-x: auto;
 	overflow-y: visible;
 	flex: 0 0 auto;
@@ -868,53 +904,45 @@ span.fulcrum-project-related-pill {
 	width: 100%;
 	box-sizing: border-box;
 	-webkit-overflow-scrolling: touch;
-	border-bottom: none;
+	border-bottom: 1px solid var(--background-modifier-border);
 	background: none;
 }
 
 .fulcrum-project-tabs__btn {
 	appearance: none;
 	-webkit-appearance: none;
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 90%, transparent);
-	border-top: none;
-	background: color-mix(in srgb, var(--background-modifier-border) 22%, var(--background-primary)) !important;
-	padding: 0.18rem 0.85rem 0.28rem;
+	border: none;
+	background: none !important;
+	padding: 0.5rem 0.05rem 0.55rem;
 	font-size: var(--font-ui-small);
 	font-weight: 600;
 	line-height: 1.2;
 	color: var(--text-muted) !important;
-	margin: 0;
+	margin: 0 0 -1px;
 	cursor: pointer;
 	white-space: nowrap;
 	flex-shrink: 0;
-	border-radius: 0 0 var(--radius-s) var(--radius-s);
+	border-radius: 0;
 	box-sizing: border-box;
 	box-shadow: none !important;
-	position: relative;
-	z-index: 1;
-	align-self: flex-start;
+	border-bottom: 2px solid transparent;
 }
 
 .fulcrum-project-tabs__btn:hover {
 	color: var(--text-normal) !important;
-	background: color-mix(in srgb, var(--background-modifier-hover) 65%, var(--background-primary)) !important;
 }
 
 .workspace-leaf-content .fulcrum-project-tabs__btn--active,
 .fulcrum-project-tabs__btn--active {
-	color: var(--fulcrum-tab-fg, var(--fulcrum-cta-fg, var(--text-on-accent))) !important;
-	background: var(--fulcrum-tab-accent, var(--fulcrum-accent, var(--interactive-accent))) !important;
-	border-color: var(--fulcrum-tab-accent, var(--fulcrum-accent, var(--interactive-accent))) !important;
-	border-top: none;
-	padding: calc(0.28rem + 1px) 0.85rem 0.58rem;
-	margin-top: -1px;
-	z-index: 2;
+	color: var(--text-normal) !important;
+	background: none !important;
+	border-bottom-color: var(--fulcrum-tab-accent, var(--fulcrum-accent, var(--interactive-accent))) !important;
 }
 
 .workspace-leaf-content .fulcrum-project-tabs__btn--active:hover,
 .fulcrum-project-tabs__btn--active:hover {
-	color: var(--fulcrum-tab-fg, var(--fulcrum-cta-fg, var(--text-on-accent))) !important;
-	background: var(--fulcrum-tab-accent, var(--fulcrum-accent, var(--interactive-accent))) !important;
+	color: var(--text-normal) !important;
+	background: none !important;
 }
 
 .fulcrum-project-tab-panel {
@@ -1139,6 +1167,10 @@ span.fulcrum-project-related-pill {
 	margin: 0.5rem 0 1.25rem;
 }
 
+.fulcrum-project-hero-row {
+	margin: 0.65rem 0 0.75rem;
+}
+
 .fulcrum-hero-row--quad {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -1149,11 +1181,75 @@ span.fulcrum-project-related-pill {
 	}
 }
 
+.fulcrum-hero-row--hex {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 720px) {
+	.fulcrum-hero-row--hex {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+
+@media (min-width: 1100px) {
+	.fulcrum-hero-row--hex {
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+	}
+}
+
+.fulcrum-mega-stat--warn {
+	border-color: color-mix(in srgb, var(--color-orange, orange) 45%, var(--background-modifier-border));
+	background: color-mix(in srgb, var(--color-orange, orange) 10%, var(--background-secondary));
+}
+
+.fulcrum-mega-stat--warn .fulcrum-mega-stat__value {
+	color: var(--color-orange, orange);
+}
+
 .fulcrum-mega-stat {
 	padding: 0.65rem 0.75rem;
 	border-radius: var(--radius-m);
 	border: 1px solid var(--background-modifier-border);
 	background: var(--background-secondary);
+}
+
+.fulcrum-mega-stat--btn {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	width: 100%;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	appearance: none;
+	-webkit-appearance: none;
+	box-sizing: border-box;
+}
+
+/*
+ * A `<button>`-based stat tile can otherwise pick up a theme's own `button` padding/height reset —
+ * that single-class rule above isn't always specific enough to outrank it. Stack extra specificity
+ * (ancestor class + doubled class) on top of `!important` so this always wins.
+ */
+.workspace-leaf-content .fulcrum-mega-stat.fulcrum-mega-stat--btn,
+.fulcrum-mega-stat.fulcrum-mega-stat--btn {
+	padding: 0.65rem 0.75rem !important;
+	height: auto !important;
+	min-height: 0 !important;
+}
+
+.fulcrum-mega-stat--btn:hover {
+	border-color: color-mix(in srgb, var(--interactive-accent) 35%, var(--background-modifier-border));
+}
+
+.fulcrum-mega-stat--btn:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+
+.fulcrum-mega-stat--active {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-secondary));
 }
 
 .fulcrum-mega-stat__value {
@@ -1275,6 +1371,7 @@ span.fulcrum-project-related-pill {
 }
 
 .fulcrum-project-banner__inner--on-light .fulcrum-banner-btn:not(.clickable-icon) {
+	background: color-mix(in srgb, var(--background-primary) 45%, transparent) !important;
 	border-color: color-mix(in srgb, var(--fulcrum-accent) 40%, var(--background-modifier-border)) !important;
 }
 
@@ -1460,6 +1557,22 @@ span.fulcrum-project-related-pill {
 .fulcrum-dashboard-meetings-nav__btn--more {
 	font-size: 1.15rem;
 	letter-spacing: -0.05em;
+}
+
+/* —— Dashboard activity feed, grouped by day —— */
+.fulcrum-activity-feed {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+}
+
+.fulcrum-activity-feed__day-label {
+	margin: 0 0 0.3rem;
+	font-size: var(--font-ui-smaller);
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-muted);
 }
 
 /* —— Project activity (JIRA-style feed) —— */
@@ -4230,6 +4343,12 @@ button.fulcrum-task-card__note-type:focus-visible {
 	margin-bottom: 0.5rem;
 }
 
+.fulcrum-dashboard__actions {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+
 .fulcrum-dashboard__section-head {
 	display: flex;
 	flex-wrap: wrap;
@@ -4553,35 +4672,145 @@ button.fulcrum-task-card__note-type:focus-visible {
 }
 
 /* Needs attention: three priority buckets (review → tasks → meetings) */
-.fulcrum-dashboard-attention-groups {
-	display: flex;
-	flex-direction: column;
-	gap: 1.35rem;
-}
-
-.fulcrum-dashboard-attention-group__title {
-	margin: 0 0 0.45rem;
-	font-size: var(--font-ui-medium);
-	font-weight: 700;
-	color: var(--text-normal);
-	letter-spacing: 0.01em;
-}
-
-.fulcrum-dashboard-attention-group__empty {
-	margin: 0.1rem 0 0;
-	font-size: var(--font-ui-smaller);
-}
-
-/* Needs attention: cards (rounded + thick left accent like sidebar rows) */
-.fulcrum-dashboard-attention-grid {
+/* Project health grid: cards (rounded + thick left accent like sidebar rows) */
+.fulcrum-phg__grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
-	gap: 0.6rem;
+	grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+	gap: 0.65rem;
 	align-items: stretch;
 }
 
-.fulcrum-dashboard-attention__cell {
+.fulcrum-phc {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
 	min-width: 0;
+	padding: 0.65rem 0.7rem 0.7rem calc(var(--fulcrum-accent-stripe-w, 6px) + 0.65rem);
+	border-radius: var(--radius-m);
+	border: 1px solid var(--background-modifier-border);
+	border-left: var(--fulcrum-accent-stripe-w, 6px) solid var(--fulcrum-phc-accent, var(--interactive-accent));
+	background: var(--background-secondary);
+	cursor: pointer;
+}
+
+.fulcrum-phc:hover {
+	box-shadow: 0 2px 8px color-mix(in srgb, var(--background-modifier-border) 80%, transparent);
+	background: var(--background-modifier-hover);
+}
+
+.fulcrum-phc:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+
+.fulcrum-phc--blocked {
+	border-left-color: var(--color-orange, orange);
+}
+
+.fulcrum-phc__head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+
+.fulcrum-phc__name {
+	font-weight: 600;
+	font-size: var(--font-ui-medium);
+	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.fulcrum-phc__area {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+.fulcrum-phc__badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.3rem;
+}
+
+.fulcrum-phc__badge {
+	font-size: var(--font-ui-smaller);
+	line-height: 1.3;
+	padding: 0.05rem 0.45rem;
+	border-radius: var(--radius-s);
+	background: var(--background-modifier-border);
+	color: var(--text-muted);
+}
+
+.fulcrum-phc__badge--blocked {
+	background: color-mix(in srgb, var(--color-orange, orange) 20%, var(--background-secondary));
+	color: var(--color-orange, orange);
+}
+
+.fulcrum-phc__badge--review,
+.fulcrum-phc__badge--overdue {
+	background: color-mix(in srgb, var(--color-red, red) 18%, var(--background-secondary));
+	color: var(--color-red, red);
+}
+
+.fulcrum-phc__badge--due-soon {
+	background: color-mix(in srgb, var(--color-yellow, orange) 18%, var(--background-secondary));
+	color: var(--color-yellow, orange);
+}
+
+.fulcrum-phc__badge--quiet {
+	background: color-mix(in srgb, var(--text-muted) 18%, var(--background-secondary));
+}
+
+.fulcrum-phc__progress {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.fulcrum-phc__progress-bar {
+	flex: 1;
+	height: 5px;
+	border-radius: 3px;
+	background: var(--background-modifier-border);
+	overflow: hidden;
+}
+
+.fulcrum-phc__progress-fill {
+	height: 100%;
+	background: var(--fulcrum-phc-accent, var(--interactive-accent));
+}
+
+.fulcrum-phc__progress-label {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.fulcrum-phc__next-action {
+	margin: 0;
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.fulcrum-phc__next-action-kind {
+	font-weight: 600;
+	color: var(--text-muted);
+	margin-right: 0.3rem;
+}
+
+.fulcrum-phc__foot {
+	display: flex;
+	justify-content: space-between;
+	gap: 0.5rem;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
 }
 
 .fulcrum-pl-row--tile {
@@ -6312,11 +6541,42 @@ li.task-list-item.fulcrum-task-inline-pill--live a.tag {
 }
 
 /* Shell toolbar + month / day grid (CalendarMain.svelte, TimelineMain.svelte) */
+.fulcrum-calendar__top-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 0.35rem 0.75rem;
+	padding: 0.5rem 0.65rem 0.4rem;
+	flex-shrink: 0;
+}
+
+.fulcrum-calendar__pane-bar {
+	display: flex;
+	gap: 0.3rem;
+}
+
+.fulcrum-calendar__pane-btn {
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	border-radius: 6px;
+	padding: 0.2rem 0.65rem;
+	font-size: var(--font-ui-small);
+	font-weight: 600;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+.fulcrum-calendar__pane-btn--active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-color: var(--interactive-accent);
+}
+
 .fulcrum-calendar__layers {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.35rem;
-	margin: 0 0 0.75rem;
+	margin: 0;
 }
 .fulcrum-calendar__layer {
 	border: 1px solid var(--background-modifier-border);
@@ -10239,6 +10499,10 @@ button.orbit-heatmap-day-modal__link:hover {
 	grid-template-columns: var(--fulcrum-today-icon) minmax(0, 1fr) auto;
 }
 
+.fulcrum-today__feed-row--clockless.fulcrum-today__feed-row--jira-nested {
+	padding-left: calc(0.45rem + var(--fulcrum-jira-indent-depth, 0) * 0.85rem);
+}
+
 .fulcrum-today__feed-row--multiline {
 	align-items: start;
 }
@@ -10753,7 +11017,285 @@ button.fulcrum-today__feed-body:focus-visible {
 	color: var(--text-normal);
 }
 
+/* —— Dashboard: neutral theme w/ synthwave highlight accents (scoped to .fulcrum-dashboard only) —— */
+.fulcrum-dashboard {
+	--fulcrum-dash-bg: #15161a;
+	--fulcrum-dash-bg-alt: #1b1c21;
+	--fulcrum-dash-surface: #202126;
+	--fulcrum-dash-surface-raised: #26272e;
+	--fulcrum-dash-border: #35363e;
+	--fulcrum-dash-text: #f0f0f3;
+	--fulcrum-dash-text-muted: #9c9ca6;
+	--fulcrum-dash-text-faint: #76767f;
+	--fulcrum-dash-pink: #ff3ea8;
+	--fulcrum-dash-cyan: #2de2e6;
+	--fulcrum-dash-purple: #a05bff;
+	--fulcrum-dash-gold: #ffcb57;
+	--fulcrum-dash-orange: #ff7a45;
 
+	/*
+	 * Repaint Obsidian's own theme tokens within this scope (the shared ProjectManager <main>,
+	 * applied to every mode — Today/Dashboard/Review/Tasks/Kanban/Calendar/Time/Orbit/Project)
+	 * so every Fulcrum view inherits this palette through its existing var(--background-*)/
+	 * var(--text-*) rules, instead of needing those rules rewritten per view.
+	 */
+	--background-primary: var(--fulcrum-dash-bg);
+	--background-secondary: var(--fulcrum-dash-surface);
+	--background-secondary-alt: var(--fulcrum-dash-surface-raised);
+	--background-modifier-border: var(--fulcrum-dash-border);
+	--background-modifier-border-hover: var(--fulcrum-dash-border);
+	--background-modifier-hover: color-mix(in srgb, var(--fulcrum-dash-text) 8%, transparent);
+	--text-normal: var(--fulcrum-dash-text);
+	--text-muted: var(--fulcrum-dash-text-muted);
+	--text-faint: var(--fulcrum-dash-text-faint);
+
+	background: radial-gradient(ellipse 120% 60% at 50% -10%, var(--fulcrum-dash-bg-alt), var(--fulcrum-dash-bg) 70%);
+	color: var(--fulcrum-dash-text);
+}
+
+.fulcrum-dashboard .fulcrum-standalone-with-filter__main {
+	padding: 1rem 1.15rem 0.5rem;
+}
+
+.fulcrum-dashboard h1,
+.fulcrum-dashboard h2,
+.fulcrum-dashboard h3 {
+	color: var(--fulcrum-dash-text);
+}
+
+.fulcrum-dashboard h1 {
+	letter-spacing: 0.02em;
+	text-shadow: 0 0 14px color-mix(in srgb, var(--fulcrum-dash-pink) 65%, transparent);
+}
+
+.fulcrum-dashboard h2 {
+	text-shadow: 0 0 10px color-mix(in srgb, var(--fulcrum-dash-purple) 45%, transparent);
+}
+
+.fulcrum-dashboard .fulcrum-muted,
+.fulcrum-dashboard .fulcrum-today__weather-place,
+.fulcrum-dashboard .fulcrum-today__weather-wd {
+	color: var(--fulcrum-dash-text-muted);
+}
+
+.fulcrum-dashboard .fulcrum-today__weather-icon,
+.fulcrum-dashboard .fulcrum-today__weather-dicon {
+	color: var(--fulcrum-dash-cyan);
+}
+
+.fulcrum-dashboard .fulcrum-today__weather-temp,
+.fulcrum-dashboard .fulcrum-today__weather-hi {
+	color: var(--fulcrum-dash-text);
+}
+
+/* Stat tiles */
+.fulcrum-dashboard .fulcrum-mega-stat {
+	background: var(--fulcrum-dash-surface);
+	border-color: var(--fulcrum-dash-border);
+}
+
+.fulcrum-dashboard .fulcrum-mega-stat__value {
+	color: var(--fulcrum-dash-cyan);
+	text-shadow: 0 0 10px color-mix(in srgb, var(--fulcrum-dash-cyan) 55%, transparent);
+}
+
+.fulcrum-dashboard .fulcrum-mega-stat__label {
+	color: var(--fulcrum-dash-text-muted);
+}
+
+.fulcrum-dashboard .fulcrum-mega-stat--warn {
+	border-color: color-mix(in srgb, var(--fulcrum-dash-orange) 55%, var(--fulcrum-dash-border));
+	background: color-mix(in srgb, var(--fulcrum-dash-orange) 14%, var(--fulcrum-dash-surface));
+}
+
+.fulcrum-dashboard .fulcrum-mega-stat--warn .fulcrum-mega-stat__value {
+	color: var(--fulcrum-dash-orange);
+	text-shadow: 0 0 10px color-mix(in srgb, var(--fulcrum-dash-orange) 55%, transparent);
+}
+
+.fulcrum-dashboard .fulcrum-mega-stat--btn:hover {
+	border-color: color-mix(in srgb, var(--fulcrum-dash-pink) 45%, var(--fulcrum-dash-border));
+}
+
+.fulcrum-dashboard .fulcrum-mega-stat--active {
+	border-color: var(--fulcrum-dash-pink);
+	background: color-mix(in srgb, var(--fulcrum-dash-pink) 18%, var(--fulcrum-dash-surface));
+}
+
+/* Project health cards */
+.fulcrum-dashboard .fulcrum-phc {
+	background: var(--fulcrum-dash-surface);
+	border-color: var(--fulcrum-dash-border);
+	border-left-color: var(--fulcrum-phc-accent, var(--fulcrum-dash-pink));
+}
+
+.fulcrum-dashboard .fulcrum-phc:hover {
+	background: var(--fulcrum-dash-surface-raised);
+	box-shadow: 0 0 16px color-mix(in srgb, var(--fulcrum-phc-accent, var(--fulcrum-dash-pink)) 35%, transparent);
+}
+
+.fulcrum-dashboard .fulcrum-phc--blocked {
+	border-left-color: var(--fulcrum-dash-orange);
+}
+
+.fulcrum-dashboard .fulcrum-phc__name {
+	color: var(--fulcrum-dash-text);
+}
+
+.fulcrum-dashboard .fulcrum-phc__area,
+.fulcrum-dashboard .fulcrum-phc__progress-label,
+.fulcrum-dashboard .fulcrum-phc__foot {
+	color: var(--fulcrum-dash-text-faint);
+}
+
+.fulcrum-dashboard .fulcrum-phc__badge {
+	background: color-mix(in srgb, var(--fulcrum-dash-purple) 30%, var(--fulcrum-dash-surface));
+	color: var(--fulcrum-dash-text);
+}
+
+.fulcrum-dashboard .fulcrum-phc__badge--blocked {
+	background: color-mix(in srgb, var(--fulcrum-dash-orange) 32%, var(--fulcrum-dash-surface));
+	color: var(--fulcrum-dash-orange);
+}
+
+.fulcrum-dashboard .fulcrum-phc__badge--review,
+.fulcrum-dashboard .fulcrum-phc__badge--overdue {
+	background: color-mix(in srgb, var(--fulcrum-dash-pink) 32%, var(--fulcrum-dash-surface));
+	color: var(--fulcrum-dash-pink);
+}
+
+.fulcrum-dashboard .fulcrum-phc__badge--due-soon {
+	background: color-mix(in srgb, var(--fulcrum-dash-gold) 32%, var(--fulcrum-dash-surface));
+	color: var(--fulcrum-dash-gold);
+}
+
+.fulcrum-dashboard .fulcrum-phc__badge--quiet {
+	background: color-mix(in srgb, var(--fulcrum-dash-text-faint) 28%, var(--fulcrum-dash-surface));
+	color: var(--fulcrum-dash-text-muted);
+}
+
+.fulcrum-dashboard .fulcrum-phc__progress-bar {
+	background: var(--fulcrum-dash-border);
+}
+
+.fulcrum-dashboard .fulcrum-phc__progress-fill {
+	background: linear-gradient(90deg, var(--fulcrum-dash-pink), var(--fulcrum-dash-cyan));
+}
+
+.fulcrum-dashboard .fulcrum-phc__next-action {
+	color: var(--fulcrum-dash-text);
+}
+
+.fulcrum-dashboard .fulcrum-phc__next-action-kind {
+	color: var(--fulcrum-dash-purple);
+}
+
+/* Activity feed */
+.fulcrum-dashboard .fulcrum-activity-feed__day-label {
+	color: var(--fulcrum-dash-cyan);
+	text-shadow: 0 0 8px color-mix(in srgb, var(--fulcrum-dash-cyan) 45%, transparent);
+}
+
+.fulcrum-dashboard .fulcrum-activity-row {
+	background: transparent;
+}
+
+.fulcrum-dashboard .fulcrum-activity-row:hover {
+	background: var(--fulcrum-dash-surface);
+}
+
+/* World clocks, generic stat cards, Gantt / week-grid surfaces */
+.fulcrum-dashboard .fulcrum-world-clock,
+.fulcrum-dashboard .fulcrum-stat-card,
+.fulcrum-dashboard .fulcrum-dashboard-meetings__day-col,
+.fulcrum-dashboard .fulcrum-dashboard-active-timers {
+	background: var(--fulcrum-dash-surface);
+	border-color: var(--fulcrum-dash-border);
+}
+
+.fulcrum-dashboard .fulcrum-world-clock__time,
+.fulcrum-dashboard .fulcrum-stat-card__value {
+	color: var(--fulcrum-dash-cyan);
+}
+
+.fulcrum-dashboard .fulcrum-world-clock__label,
+.fulcrum-dashboard .fulcrum-stat-card__label,
+.fulcrum-dashboard .fulcrum-dashboard-meetings__day-name,
+.fulcrum-dashboard .fulcrum-dashboard-meetings__empty {
+	color: var(--fulcrum-dash-text-muted);
+}
+
+/* Area filter ribbon (kept functionally as-is, restyled to match) */
+.fulcrum-dashboard .fulcrum-global-filter-strip {
+	background: var(--fulcrum-dash-bg-alt);
+	border-top-color: var(--fulcrum-dash-border);
+}
+
+.fulcrum-dashboard .fulcrum-area-filter__section-btn,
+.fulcrum-dashboard .fulcrum-area-filter__area-btn {
+	color: var(--fulcrum-dash-text-muted);
+}
+
+.fulcrum-dashboard .fulcrum-area-filter__section-btn:not(.fulcrum-area-filter__section-btn--off),
+.fulcrum-dashboard .fulcrum-area-filter__area-btn:not(.fulcrum-area-filter__area-btn--off) {
+	color: var(--fulcrum-dash-text);
+}
+
+.fulcrum-dashboard .fulcrum-area-filter__section-btn--off,
+.fulcrum-dashboard .fulcrum-area-filter__area-btn--off {
+	color: var(--fulcrum-dash-text-faint);
+}
+
+
+
+/* Quick note `[[` completion popup */
+.fulcrum-wikilink-suggest {
+	z-index: calc(var(--layer-modal, 50) + 20);
+	max-width: 420px;
+	max-height: 260px;
+	overflow-y: auto;
+}
+
+.fulcrum-wikilink-suggest__item {
+	display: flex;
+	flex-direction: column;
+	gap: 0.1rem;
+}
+
+.fulcrum-wikilink-suggest__path {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+/* Inline-rendered markdown in Activity titles */
+.fulcrum-activity-title-inline.markdown-rendered {
+	display: inline;
+	background: transparent;
+	padding: 0;
+}
+
+.fulcrum-activity-title-inline code {
+	font-size: 0.9em;
+}
+
+/* Edit/delete inline project note modal */
+.fulcrum-edit-log-modal__input {
+	width: 100%;
+	box-sizing: border-box;
+	resize: vertical;
+	font-family: inherit;
+}
+
+.fulcrum-edit-log-modal__buttons {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-top: 0.75rem;
+}
+
+.fulcrum-edit-log-modal__spacer {
+	flex: 1 1 auto;
+}
 
 /*
  * Shared “suite people” UI — portrait cards + inline pills.

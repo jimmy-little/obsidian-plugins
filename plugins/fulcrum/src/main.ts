@@ -11,6 +11,8 @@ import {
 } from "obsidian";
 import {
 	appendFulcrumProjectLog,
+	deleteFulcrumProjectLogEntry,
+	editFulcrumProjectLogEntry,
 	formatFulcrumProjectLogLine,
 	formatQuickNoteLogBlock,
 	parseProjectLogLines,
@@ -43,6 +45,7 @@ import {
 	LinkMeetingModal,
 	MarkProjectCompleteModal,
 	MarkReviewedModal,
+	EditLogEntryModal,
 	QuickProjectNoteModal,
 	NewInlineTaskModal,
 	NewProjectModal,
@@ -1458,9 +1461,10 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		transformActivityPreviewDom(this.app, el, sourcePath, this.settings, this.vaultIndex);
 	}
 
-	renderActivityTitleInline(el: HTMLElement, sourcePath: string, title: string): void {
-		renderActivityTitleDom(
+	async renderActivityTitleInline(el: HTMLElement, sourcePath: string, title: string): Promise<void> {
+		await renderActivityTitleDom(
 			this.app,
+			this,
 			el,
 			title,
 			sourcePath,
@@ -1593,6 +1597,66 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			new Notice("Could not write to the project note.");
 			return false;
 		}
+	}
+
+	async updateProjectLogEntry(
+		projectPath: string,
+		entry: ProjectLogActivityEntry,
+		text: string,
+	): Promise<boolean> {
+		return this.mutateProjectLogEntry(projectPath, "Note updated.", (f) =>
+			editFulcrumProjectLogEntry(
+				this.app,
+				f,
+				this.settings.projectLogSectionHeading,
+				entry.rawLine,
+				text,
+			),
+		);
+	}
+
+	async deleteProjectLogEntry(projectPath: string, entry: ProjectLogActivityEntry): Promise<boolean> {
+		return this.mutateProjectLogEntry(projectPath, "Note deleted.", (f) =>
+			deleteFulcrumProjectLogEntry(
+				this.app,
+				f,
+				this.settings.projectLogSectionHeading,
+				entry.rawLine,
+			),
+		);
+	}
+
+	private async mutateProjectLogEntry(
+		projectPath: string,
+		successNotice: string,
+		run: (f: TFile) => Promise<boolean>,
+	): Promise<boolean> {
+		const f = this.app.vault.getAbstractFileByPath(projectPath);
+		if (!(f instanceof TFile)) {
+			new Notice("Project file not found.");
+			return false;
+		}
+		try {
+			if (!(await run(f))) {
+				new Notice("That note changed in the project file — reopen the page and try again.");
+				return false;
+			}
+			await this.vaultIndex.rebuild();
+			new Notice(successNotice);
+			return true;
+		} catch (e) {
+			console.error(e);
+			new Notice("Could not write to the project note.");
+			return false;
+		}
+	}
+
+	openEditLogEntryModal(
+		projectPath: string,
+		entry: ProjectLogActivityEntry,
+		onDone: () => void | Promise<void>,
+	): void {
+		new EditLogEntryModal(this.app, this, projectPath, entry, onDone).open();
 	}
 
 	async startQuickNoteTimer(projectPath: string, title: string): Promise<boolean> {

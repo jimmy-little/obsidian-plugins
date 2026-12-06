@@ -33,7 +33,7 @@ export const DASHBOARD_ACTIVITY_MAX_DAYS = 7 as const;
 /** After filtering by date, cap rows so the feed stays scannable. */
 export const DASHBOARD_ACTIVITY_MAX_ROWS = 80 as const;
 
-export type CalendarTaskScheduleField = "due" | "scheduled" | "ask";
+export type CalendarTaskScheduleField = "due" | "scheduled" | "ask" | "both";
 
 export type TasksViewGroupBy = "day" | "project" | "tag";
 

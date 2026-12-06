@@ -138,6 +138,9 @@ export function buildAreaLifeModeMap(
 		const tf = opt.typeField.trim();
 		const areaLc = String(opt.areaTypeValue).toLowerCase();
 		for (const p of opt.projects) {
+			// A reindex can race this read and leave a stale/removed project in the
+			// list momentarily — skip rather than crash on its missing fields.
+			if (!p?.areaFiles) continue;
 			for (const af of p.areaFiles) {
 				if (m.has(af.path)) continue;
 				const cache = opt.app.metadataCache.getFileCache(af);
@@ -178,8 +181,10 @@ export function projectPassesAreaFilter(
 	state: AreaFilterState,
 	lifeModeMap: Map<string, string>,
 ): boolean {
+	if (!p) return false;
 	if (isAreaFilterWideOpen(state)) return true;
-	const areas = p.areaFiles.length > 0 ? p.areaFiles : p.areaFile ? [p.areaFile] : [];
+	const areaFiles = p.areaFiles ?? [];
+	const areas = areaFiles.length > 0 ? areaFiles : p.areaFile ? [p.areaFile] : [];
 	if (areas.length === 0) return false;
 	for (const af of areas) {
 		const lm = lifeModeMap.get(af.path) ?? "Other";
@@ -193,8 +198,11 @@ export function filterProjectsByAreaFocus(
 	state: AreaFilterState,
 	lifeModeMap: Map<string, string>,
 ): IndexedProject[] {
-	if (isAreaFilterWideOpen(state)) return projects;
-	return projects.filter((p) => projectPassesAreaFilter(p, state, lifeModeMap));
+	// A reindex can race this read and leave a stale/removed project (or a hole)
+	// in the list momentarily — drop those rather than crash on their missing fields.
+	const clean = projects.filter((p): p is IndexedProject => p != null);
+	if (isAreaFilterWideOpen(state)) return clean;
+	return clean.filter((p) => projectPassesAreaFilter(p, state, lifeModeMap));
 }
 
 /**
@@ -209,7 +217,8 @@ export function includeUnassignedProjectsForAreaKanban(
 	const have = new Set(filtered.map((p) => p.file.path));
 	const out = [...filtered];
 	for (const p of candidates) {
-		if (p.areaFiles.length === 0 && !have.has(p.file.path)) {
+		if (!p) continue;
+		if ((p.areaFiles?.length ?? 0) === 0 && !have.has(p.file.path)) {
 			out.push(p);
 			have.add(p.file.path);
 		}

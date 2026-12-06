@@ -37,14 +37,13 @@
 	}
 
 	function areaLabel(project: IndexedProject): string {
-		if (project.areaFiles.length === 0) return "—";
-		if (project.areaFiles.length === 1) {
+		const areaFiles = project.areaFiles ?? [];
+		if (areaFiles.length === 0) return "—";
+		if (areaFiles.length === 1) {
 			const t = project.areaName?.trim();
-			return (
-				(t && t.length > 0 ? t : project.areaFiles[0]!.basename.replace(/\.md$/i, "")) || "—"
-			);
+			return (t && t.length > 0 ? t : areaFiles[0]!.basename.replace(/\.md$/i, "")) || "—";
 		}
-		return project.areaFiles.map((f) => f.basename.replace(/\.md$/i, "")).join(", ");
+		return areaFiles.map((f) => f.basename.replace(/\.md$/i, "")).join(", ");
 	}
 
 	function reviewIsOverdue(project: IndexedProject): boolean {
@@ -112,7 +111,7 @@
 			<span class="fulcrum-pl-row__name">{p.name}</span>
 			<span class="fulcrum-pl-row__area">{areaLabel(p)}</span>
 		</div>
-		{#if desc}
+		{#if desc && tile}
 			<p class="fulcrum-pl-row__desc">{desc}</p>
 		{/if}
 		{#if hasMeta}

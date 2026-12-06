@@ -45,6 +45,7 @@ describe("buildRecurringOccurrenceAdvancePatch", () => {
 				patch.complete_instances as string[],
 				[],
 				3,
+				"2026-06-29",
 			),
 		).toEqual(["2026-07-13", "2026-07-27", "2026-08-10"]);
 	});

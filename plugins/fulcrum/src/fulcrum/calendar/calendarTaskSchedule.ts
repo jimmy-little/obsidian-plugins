@@ -60,6 +60,7 @@ export function promptTaskScheduleField(app: App): Promise<TaskScheduleDateField
 		const row = content.createDiv({cls: "fulcrum-calendar-schedule-prompt__buttons"});
 		const dueBtn = row.createEl("button", {text: "Due date", cls: "mod-cta"});
 		const schedBtn = row.createEl("button", {text: "Scheduled date"});
+		const bothBtn = row.createEl("button", {text: "Both"});
 		const cancelBtn = row.createEl("button", {text: "Cancel"});
 		dueBtn.onclick = () => {
 			finish("due");
@@ -67,6 +68,10 @@ export function promptTaskScheduleField(app: App): Promise<TaskScheduleDateField
 		};
 		schedBtn.onclick = () => {
 			finish("scheduled");
+			modal.close();
+		};
+		bothBtn.onclick = () => {
+			finish("both");
 			modal.close();
 		};
 		cancelBtn.onclick = () => {

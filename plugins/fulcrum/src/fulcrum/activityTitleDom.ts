@@ -1,61 +1,55 @@
-import type {App} from "obsidian";
+import {MarkdownRenderer, type App, type Component} from "obsidian";
 import type {FulcrumSettings} from "./settingsDefaults";
 import type {VaultIndex} from "./VaultIndex";
 import {transformInlineLinkPillsInRoot} from "./inlineLinkPills";
 
-const WIKI_LINK_RE = /\[\[([^\]]+)\]\]/g;
+/** Anything that could render differently as markdown/HTML; plain titles skip the renderer. */
+const NEEDS_MARKDOWN_RE = /[[\]*_`~<>&]|https?:\/\/|www\./i;
 
-function parseWikiLinkInner(inner: string): {linkpath: string; display: string} {
-	const pipe = inner.indexOf("|");
-	if (pipe >= 0) {
-		const linkpath = inner.slice(0, pipe).trim();
-		const display = inner.slice(pipe + 1).trim();
-		return {linkpath, display: display || linkpath};
-	}
-	const t = inner.trim();
-	return {linkpath: t, display: t};
+export function activityTitleNeedsMarkdown(title: string): boolean {
+	return NEEDS_MARKDOWN_RE.test(title);
 }
 
-/** Activity row titles may contain wikilinks without full markdown block layout. */
-export function renderActivityTitleDom(
+/**
+ * Renders an Activity row title as inline markdown (links, wikilinks, emphasis, code, inline
+ * HTML) without block layout: the renderer's wrapping `<p>` is unwrapped.
+ */
+export async function renderActivityTitleDom(
 	app: App,
+	component: Component,
 	container: HTMLElement,
 	title: string,
 	sourcePath: string,
 	settings: FulcrumSettings,
 	vaultIndex: VaultIndex,
-): void {
+): Promise<void> {
 	container.empty();
 	container.removeClass("markdown-preview-view");
 
-	const span = document.createElement("span");
-	span.className = "fulcrum-activity-title-inline";
-
-	let lastIndex = 0;
-	let found = false;
-	for (const m of title.matchAll(WIKI_LINK_RE)) {
-		found = true;
-		const idx = m.index ?? 0;
-		if (idx > lastIndex) {
-			span.append(document.createTextNode(title.slice(lastIndex, idx)));
-		}
-		const {linkpath, display} = parseWikiLinkInner(m[1]!);
-		const a = document.createElement("a");
-		a.className = "internal-link";
-		a.setAttribute("data-href", linkpath);
-		a.setAttribute("href", linkpath);
-		a.textContent = display;
-		span.append(a);
-		lastIndex = idx + m[0].length;
-	}
-
-	if (!found) {
+	if (!activityTitleNeedsMarkdown(title)) {
 		container.textContent = title;
 		return;
 	}
 
-	if (lastIndex < title.length) {
-		span.append(document.createTextNode(title.slice(lastIndex)));
+	const span = document.createElement("span");
+	span.className = "fulcrum-activity-title-inline markdown-rendered";
+	await MarkdownRenderer.render(app, title, span, sourcePath, component);
+
+	// Unwrap block wrappers so the title stays inline (single paragraph → its children).
+	const paragraphs = Array.from(span.children).filter((c) => c.tagName === "P");
+	if (paragraphs.length === span.children.length && paragraphs.length > 0) {
+		const frag = document.createDocumentFragment();
+		paragraphs.forEach((p, i) => {
+			if (i > 0) frag.append(document.createTextNode(" "));
+			frag.append(...Array.from(p.childNodes));
+		});
+		span.empty();
+		span.append(frag);
+	}
+
+	for (const a of Array.from(span.querySelectorAll<HTMLAnchorElement>("a.external-link"))) {
+		a.setAttribute("target", "_blank");
+		a.setAttribute("rel", "noopener");
 	}
 
 	container.append(span);

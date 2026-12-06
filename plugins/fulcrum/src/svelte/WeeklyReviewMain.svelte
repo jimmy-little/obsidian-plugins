@@ -295,7 +295,7 @@
 		const feedRows = rows;
 		const vault = plugin.app.vault;
 		const entryField = plugin.settings.atomicNoteEntryField;
-		void loadActivityFeedPreviews(vault, feedRows, entryField, 12).then((m) => {
+		void loadActivityFeedPreviews(vault, feedRows, entryField, plugin.settings.projectLogPreviewMaxLines).then((m) => {
 			if (key !== reviewFeedKey) return;
 			previewMap = m;
 		});

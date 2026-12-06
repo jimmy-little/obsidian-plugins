@@ -375,7 +375,7 @@
 		}
 	}
 
-	async function resolveTaskScheduleField(): Promise<"due" | "scheduled" | null> {
+	async function resolveTaskScheduleField(): Promise<"due" | "scheduled" | "both" | null> {
 		return resolveTaskScheduleFieldSetting(plugin.app, scheduleDateMode);
 	}
 
@@ -401,7 +401,7 @@
 				new Notice("Calendar item not found — refresh and try again.");
 				return;
 			}
-			let taskField: "due" | "scheduled" | undefined;
+			let taskField: "due" | "scheduled" | "both" | undefined;
 			if (event.kind === "task") {
 				const picked = await resolveTaskScheduleField();
 				if (!picked) return;
@@ -550,30 +550,54 @@
 	class:fulcrum-calendar--gantt-pane={calendarPane === "gantt" && !embedded}
 	data-fulcrum-calendar-root
 >
-	{#if !embedded}
-		<div class="fulcrum-calendar__pane-bar" role="tablist" aria-label="Calendar mode">
-			<button
-				type="button"
-				class="fulcrum-calendar__pane-btn"
-				class:fulcrum-calendar__pane-btn--active={calendarPane === "schedule"}
-				role="tab"
-				aria-selected={calendarPane === "schedule"}
-				on:click={() => (calendarPane = "schedule")}
-			>
-				Schedule
-			</button>
-			<button
-				type="button"
-				class="fulcrum-calendar__pane-btn"
-				class:fulcrum-calendar__pane-btn--active={calendarPane === "gantt"}
-				role="tab"
-				aria-selected={calendarPane === "gantt"}
-				on:click={() => (calendarPane = "gantt")}
-			>
-				Gantt
-			</button>
-		</div>
-	{/if}
+	<div class="fulcrum-calendar__top-bar">
+		{#if !embedded}
+			<div class="fulcrum-calendar__pane-bar" role="tablist" aria-label="Calendar mode">
+				<button
+					type="button"
+					class="fulcrum-calendar__pane-btn"
+					class:fulcrum-calendar__pane-btn--active={calendarPane === "schedule"}
+					role="tab"
+					aria-selected={calendarPane === "schedule"}
+					on:click={() => (calendarPane = "schedule")}
+				>
+					Schedule
+				</button>
+				<button
+					type="button"
+					class="fulcrum-calendar__pane-btn"
+					class:fulcrum-calendar__pane-btn--active={calendarPane === "gantt"}
+					role="tab"
+					aria-selected={calendarPane === "gantt"}
+					on:click={() => (calendarPane = "gantt")}
+				>
+					Gantt
+				</button>
+			</div>
+		{/if}
+		{#if embedded || calendarPane !== "gantt"}
+			<div class="fulcrum-calendar__layers" role="group" aria-label="Calendar layers">
+				<button
+					type="button"
+					class="fulcrum-calendar__layer"
+					class:fulcrum-calendar__layer--on={timerLayers.calendarShowTasks}
+					on:click={() => toggleTimerLayer("calendarShowTasks")}
+				>Tasks</button>
+				<button
+					type="button"
+					class="fulcrum-calendar__layer"
+					class:fulcrum-calendar__layer--on={timerLayers.calendarShowMeetings}
+					on:click={() => toggleTimerLayer("calendarShowMeetings")}
+				>Meetings</button>
+				<button
+					type="button"
+					class="fulcrum-calendar__layer"
+					class:fulcrum-calendar__layer--on={timerLayers.calendarShowEvents}
+					on:click={() => toggleTimerLayer("calendarShowEvents")}
+				>Calendar Events</button>
+			</div>
+		{/if}
+	</div>
 
 	{#if calendarPane === "gantt" && !embedded}
 		<GanttMain {plugin} {hoverParentLeaf} variant="full" embedded={true} />
@@ -609,27 +633,6 @@
 			{/if}
 		</svelte:fragment>
 	</FulcrumViewToolbar>
-
-	<div class="fulcrum-calendar__layers" role="group" aria-label="Calendar layers">
-		<button
-			type="button"
-			class="fulcrum-calendar__layer"
-			class:fulcrum-calendar__layer--on={timerLayers.calendarShowTasks}
-			on:click={() => toggleTimerLayer("calendarShowTasks")}
-		>Tasks</button>
-		<button
-			type="button"
-			class="fulcrum-calendar__layer"
-			class:fulcrum-calendar__layer--on={timerLayers.calendarShowMeetings}
-			on:click={() => toggleTimerLayer("calendarShowMeetings")}
-		>Meetings</button>
-		<button
-			type="button"
-			class="fulcrum-calendar__layer"
-			class:fulcrum-calendar__layer--on={timerLayers.calendarShowEvents}
-			on:click={() => toggleTimerLayer("calendarShowEvents")}
-		>Calendar Events</button>
-	</div>
 
 	<div class="fulcrum-calendar__scroll">
 	{#key calendarRenderKey}

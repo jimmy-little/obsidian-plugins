@@ -154,10 +154,12 @@ export class ProjectManagerView extends ItemView {
 			this.personPath = null;
 			this.shellReturnTarget = landing;
 		}
+		if (this.mainMode === "dashboard") this.app.workspace.leftSplit?.collapse();
 		await this.render();
 	}
 
 	async onOpen(): Promise<void> {
+		if (this.mainMode === "dashboard") this.app.workspace.leftSplit?.collapse();
 		await this.render();
 	}
 

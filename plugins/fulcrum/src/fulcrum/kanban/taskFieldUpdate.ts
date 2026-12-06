@@ -393,7 +393,7 @@ export async function applyTaskDateChange(
 	await updateInlineLine(app, task, (line) => setInlineTaskDue(line, iso));
 }
 
-export type TaskScheduleDateField = "due" | "scheduled";
+export type TaskScheduleDateField = "due" | "scheduled" | "both";
 
 export async function applyTaskScheduleOnDate(
 	app: App,
@@ -421,15 +421,26 @@ export async function applyTaskScheduleOnSlot(
 	const startMinutes = slotStartMinutes(slot);
 	const value = formatSlotValue(slot.dateIso, startMinutes);
 	if (task.source === "taskNote") {
+		if (field === "both") {
+			await updateTaskNoteField(app, task, settings, {
+				[settings.taskDueDateField]: value,
+				[settings.taskScheduledDateField]: value,
+			});
+			return;
+		}
 		const key =
 			field === "due" ? settings.taskDueDateField : settings.taskScheduledDateField;
 		await updateTaskNoteField(app, task, settings, {[key]: value});
 		return;
 	}
 
-	await updateInlineLine(app, task, (line) =>
-		field === "due" ? setInlineTaskDue(line, value) : setInlineTaskScheduled(line, value),
-	);
+	await updateInlineLine(app, task, (line) => {
+		if (field === "both") {
+			const withDue = setInlineTaskDue(line, value);
+			return withDue == null ? null : setInlineTaskScheduled(withDue, value);
+		}
+		return field === "due" ? setInlineTaskDue(line, value) : setInlineTaskScheduled(line, value);
+	});
 }
 
 export async function applyProjectAreaChange(

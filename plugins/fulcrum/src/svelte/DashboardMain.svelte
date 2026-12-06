@@ -2,8 +2,7 @@
 	import type {WorkspaceLeaf} from "obsidian";
 	import {Menu} from "obsidian";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
-	import type {ProjectLogActivityEntry} from "../fulcrum/projectNote";
-	import type {IndexedMeeting, ProjectRollup} from "../fulcrum/types";
+	import type {IndexedMeeting} from "../fulcrum/types";
 	import {areaFilterState, indexRevision, settingsRevision, calendarTaskDragActive, setCalendarTaskDragActive} from "../fulcrum/stores";
 	import {
 		buildAreaLifeModeMap,
@@ -13,7 +12,6 @@
 	} from "../fulcrum/utils/areaFocusFilter";
 	import {
 		isDoneStatus,
-		isProjectDone,
 		parseDoneStatusSet,
 		parseTaskStatusChoices,
 		DASHBOARD_ACTIVITY_MAX_DAYS,
@@ -21,13 +19,7 @@
 	} from "../fulcrum/settingsDefaults";
 	import type {IndexedProject} from "../fulcrum/types";
 	import {
-		buildProjectSidebarCounts,
-		bucketDashboardAttentionProjects,
-		projectReviewIsOverdue,
-	} from "../fulcrum/utils/projectSidebarCounts";
-	import {
 		todayLocalISODate,
-		dayStartMs,
 		formatTrackedMinutesShort,
 		taskHasDateOn,
 		taskIsPastOpen,
@@ -51,6 +43,16 @@
 		type ActivityRowModel,
 	} from "../fulcrum/utils/projectActivity";
 	import {
+		loadDashboardProjectHealthInputs,
+		buildProjectHealthSummaries,
+		buildDashboardStatTiles,
+		summaryMatchesStatFilter,
+		type ProjectHealthSummary,
+		type DashboardStatTiles as DashboardStatTilesData,
+		type StatFilterKey,
+	} from "../fulcrum/utils/dashboardProjectHealth";
+	import DashboardStatTiles from "./DashboardStatTiles.svelte";
+	import {
 		calendarEventKey,
 		projectColorMap,
 		taskToCalendarEvent,
@@ -65,8 +67,8 @@
 	import TaskCard from "./TaskCard.svelte";
 	import CalendarEventChip from "./CalendarEventChip.svelte";
 	import {loadActivityFeedPreviews} from "../fulcrum/loadActivityFeedPreviews";
-	import ActivityRow from "./ActivityRow.svelte";
-	import ProjectListRow from "./ProjectListRow.svelte";
+	import DashboardActivityFeed from "./DashboardActivityFeed.svelte";
+	import ProjectHealthGrid from "./ProjectHealthGrid.svelte";
 	import TaskSectionHead from "./TaskSectionHead.svelte";
 	import GanttMain from "./GanttMain.svelte";
 	import FulcrumDateNavToolbar from "./shared/FulcrumDateNavToolbar.svelte";
@@ -95,31 +97,6 @@
 		settings: plugin.settings,
 	});
 
-	$: projectCounts = buildProjectSidebarCounts(snapshot, doneTask);
-
-	/** Active projects that qualify for any attention bucket; split by priority (review → tasks → meetings). */
-	$: attentionBuckets = (void sRev, (() => {
-		const settings = plugin.settings;
-		const candidates = filterProjectsByAreaFocus(
-			snapshot.projects.filter((p) => !isProjectDone(p, settings)),
-			areaFilter,
-			lifeModeMap,
-		);
-		const withSignals = candidates.filter((p) => {
-			const c = projectCounts.get(p.file.path);
-			const openTasks = c?.openTasks ?? 0;
-			const upcomingMeetings = c?.upcomingMeetings ?? 0;
-			return projectReviewIsOverdue(p) || openTasks > 0 || upcomingMeetings > 0;
-		});
-		return bucketDashboardAttentionProjects(withSignals, projectCounts);
-	})());
-
-	$: attentionAny =
-		attentionBuckets.needsReview.length +
-			attentionBuckets.openActionItems.length +
-			attentionBuckets.upcomingMeetings.length >
-		0;
-
 	$: todayIso = todayLocalISODate();
 	$: areaTaskOpts = {includeUnlinked: true as const};
 	$: openAreaTasks = snapshot.tasks.filter(
@@ -127,23 +104,8 @@
 			!isDoneStatus(t.status, doneTask) &&
 			taskPassesAreaFilter(t, snapshot, areaFilter, lifeModeMap, areaTaskOpts),
 	);
-	$: tasksDueToday = openAreaTasks.filter((t) => taskHasDateOn(t, todayIso));
 	$: overdueTasks = openAreaTasks.filter((t) => taskIsPastOpen(t, todayIso));
 	$: todayTasks = openAreaTasks.filter((t) => taskHasDateOn(t, todayIso));
-	$: meetingsToday = snapshot.meetings.filter(
-		(m) =>
-			m.date?.slice(0, 10) === todayLocalISODate() &&
-			meetingPassesAreaFilter(m, snapshot, areaFilter, lifeModeMap),
-	);
-	$: completedThisWeek = snapshot.tasks.filter((t) => {
-		if (!taskPassesAreaFilter(t, snapshot, areaFilter, lifeModeMap)) return false;
-		if (!isDoneStatus(t.status, doneTask) || !t.completedDate) return false;
-		const c = Date.parse(t.completedDate.slice(0, 10));
-		if (Number.isNaN(c)) return false;
-		const weekAgo = dayStartMs(new Date(Date.now() - 7 * 86400000));
-		return c >= weekAgo;
-	});
-
 	/** 0 = anchor week containing today; ±1 = adjacent periods. */
 	let weekOffset = 0;
 	let weekSpan: DashboardWeekSpan = loadDashboardWeekSpan();
@@ -224,13 +186,32 @@
 	$: pastDueTasks = overdueTasks;
 
 	let aggregatedActivity: ActivityRowModel[] = [];
+	let healthSummaries: ProjectHealthSummary[] = [];
+	let statTiles: DashboardStatTilesData = {
+		activeCount: 0,
+		blockedCount: 0,
+		quietCount: 0,
+		dueSoonOrOverdueCount: 0,
+		needsReviewCount: 0,
+		activityThisWeekCount: 0,
+	};
 	let aggregatedActivityLoadId = 0;
+	let activeStatFilter: StatFilterKey | null = null;
+
+	function onSelectStatFilter(key: StatFilterKey | null): void {
+		activeStatFilter = activeStatFilter === key ? null : key;
+	}
+
+	$: filteredHealthSummaries = activeStatFilter
+		? healthSummaries.filter((s) => summaryMatchesStatFilter(s, activeStatFilter!))
+		: healthSummaries;
 
 	function takeAggregatedActivityLoadId(): number {
 		aggregatedActivityLoadId += 1;
 		return aggregatedActivityLoadId;
 	}
 
+	/** Single shared rollup load: stats, the project-health grid, and the activity feed all derive from it. */
 	$: {
 		void rev;
 		void sRev;
@@ -243,22 +224,8 @@
 		);
 		const loadId = takeAggregatedActivityLoadId();
 		const load = async (): Promise<void> => {
-			const inputs = await Promise.all(
-				active.map(async (p) => {
-					const rollup = await plugin.vaultIndex.getProjectRollup(
-						p.file.path,
-						plugin.settings,
-					);
-					if (!rollup) return null;
-					const logEntries = await plugin.loadProjectLogActivity(p.file.path);
-					return {rollup, logEntries};
-				}),
-			);
+			const valid = await loadDashboardProjectHealthInputs(plugin, plugin.settings, active);
 			if (loadId !== aggregatedActivityLoadId) return;
-			const valid = inputs.filter(
-				(x): x is {rollup: ProjectRollup; logEntries: ProjectLogActivityEntry[]} =>
-					x != null,
-			);
 			const days = Math.min(
 				DASHBOARD_ACTIVITY_MAX_DAYS,
 				Math.max(1, plugin.settings.globalActivityDisplayDays ?? DASHBOARD_ACTIVITY_MAX_DAYS),
@@ -271,6 +238,8 @@
 				formatTracked: formatTrackedMinutesShort,
 				lastNDaysMs: days * 86400000,
 			}).slice(0, DASHBOARD_ACTIVITY_MAX_ROWS);
+			healthSummaries = buildProjectHealthSummaries(valid, plugin.settings);
+			statTiles = buildDashboardStatTiles(healthSummaries, aggregatedActivity);
 		};
 		void load();
 	}
@@ -287,7 +256,7 @@
 		const rows = aggregatedActivity;
 		const vault = plugin.app.vault;
 		const entryField = plugin.settings.atomicNoteEntryField;
-		void loadActivityFeedPreviews(vault, rows, entryField, 10).then((m) => {
+		void loadActivityFeedPreviews(vault, rows, entryField, plugin.settings.projectLogPreviewMaxLines).then((m) => {
 			if (key !== dashActivityFeedKey) return;
 			dashActivityPreviews = m;
 		});
@@ -422,26 +391,13 @@
 </script>
 
 <section class="fulcrum-section">
-	<h2>Today</h2>
 	<WorldClocks {plugin} />
-	<div class="fulcrum-hero-row fulcrum-hero-row--quad">
-		<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
-			<div class="fulcrum-mega-stat__value">{tasksDueToday.length}</div>
-			<div class="fulcrum-mega-stat__label">Today</div>
-		</div>
-		<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
-			<div class="fulcrum-mega-stat__value">{overdueTasks.length}</div>
-			<div class="fulcrum-mega-stat__label">Overdue</div>
-		</div>
-		<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
-			<div class="fulcrum-mega-stat__value">{meetingsToday.length}</div>
-			<div class="fulcrum-mega-stat__label">Meetings today</div>
-		</div>
-		<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
-			<div class="fulcrum-mega-stat__value">{completedThisWeek.length}</div>
-			<div class="fulcrum-mega-stat__label">Completed (7d)</div>
-		</div>
-	</div>
+	<DashboardStatTiles tiles={statTiles} activeFilter={activeStatFilter} onSelectFilter={onSelectStatFilter} />
+</section>
+
+<section class="fulcrum-section">
+	<h2>Projects</h2>
+	<ProjectHealthGrid {plugin} {hoverParentLeaf} healthSummaries={filteredHealthSummaries} />
 </section>
 
 <DashboardActiveTimers {plugin} />
@@ -613,87 +569,6 @@
 	{/if}
 </section>
 
-<section class="fulcrum-section">
-	<h2>Needs attention</h2>
-	{#if !attentionAny}
-		<p class="fulcrum-muted">
-			No active projects with an overdue review, open tasks, or meetings in the next 7 days.
-		</p>
-	{:else}
-		<div class="fulcrum-dashboard-attention-groups">
-			<div class="fulcrum-dashboard-attention-group">
-				<h3 class="fulcrum-dashboard-attention-group__title">Needs review</h3>
-				{#if attentionBuckets.needsReview.length === 0}
-					<p class="fulcrum-muted fulcrum-dashboard-attention-group__empty">None right now.</p>
-				{:else}
-					<div class="fulcrum-dashboard-attention-grid">
-						{#each attentionBuckets.needsReview as p (p.file.path)}
-							<div class="fulcrum-dashboard-attention__cell">
-								<ProjectListRow
-									{plugin}
-									{hoverParentLeaf}
-									{p}
-									tile={true}
-									selectedPath={null}
-									onSelectProject={openProjectSummary}
-									openTaskCount={projectCounts.get(p.file.path)?.openTasks ?? 0}
-									upcomingMeetingCount={projectCounts.get(p.file.path)?.upcomingMeetings ?? 0}
-								/>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</div>
-			<div class="fulcrum-dashboard-attention-group">
-				<h3 class="fulcrum-dashboard-attention-group__title">Open action items</h3>
-				{#if attentionBuckets.openActionItems.length === 0}
-					<p class="fulcrum-muted fulcrum-dashboard-attention-group__empty">None right now.</p>
-				{:else}
-					<div class="fulcrum-dashboard-attention-grid">
-						{#each attentionBuckets.openActionItems as p (p.file.path)}
-							<div class="fulcrum-dashboard-attention__cell">
-								<ProjectListRow
-									{plugin}
-									{hoverParentLeaf}
-									{p}
-									tile={true}
-									selectedPath={null}
-									onSelectProject={openProjectSummary}
-									openTaskCount={projectCounts.get(p.file.path)?.openTasks ?? 0}
-									upcomingMeetingCount={projectCounts.get(p.file.path)?.upcomingMeetings ?? 0}
-								/>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</div>
-			<div class="fulcrum-dashboard-attention-group">
-				<h3 class="fulcrum-dashboard-attention-group__title">Upcoming meetings</h3>
-				{#if attentionBuckets.upcomingMeetings.length === 0}
-					<p class="fulcrum-muted fulcrum-dashboard-attention-group__empty">None right now.</p>
-				{:else}
-					<div class="fulcrum-dashboard-attention-grid">
-						{#each attentionBuckets.upcomingMeetings as p (p.file.path)}
-							<div class="fulcrum-dashboard-attention__cell">
-								<ProjectListRow
-									{plugin}
-									{hoverParentLeaf}
-									{p}
-									tile={true}
-									selectedPath={null}
-									onSelectProject={openProjectSummary}
-									openTaskCount={projectCounts.get(p.file.path)?.openTasks ?? 0}
-									upcomingMeetingCount={projectCounts.get(p.file.path)?.upcomingMeetings ?? 0}
-								/>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</div>
-		</div>
-	{/if}
-</section>
-
 <section class="fulcrum-section fulcrum-section--gantt">
 	<h2>Project timeline</h2>
 	<div class="fulcrum-dashboard-gantt">
@@ -712,30 +587,5 @@
 
 <section class="fulcrum-section">
 	<h2>Activity</h2>
-	{#if aggregatedActivity.length === 0}
-		<p class="fulcrum-muted">No activity in the configured period across active projects.</p>
-	{:else}
-		<ul class="fulcrum-activity-list fulcrum-activity-list--timeline">
-			{#each aggregatedActivity as row (row.id)}
-				<li>
-					<ActivityRow
-						variant="timeline"
-						title={row.title}
-						chips={row.chips}
-						kind={row.kind}
-						task={row.task}
-						timelineEmoji={row.timelineEmoji}
-						whenClick={row.open}
-						{plugin}
-						hoverParentLeaf={hoverParentLeaf}
-						hoverPath={row.hoverPath}
-						suppressHoverPreview={true}
-						accentColorCss={row.accentColorCss}
-						bodyPreview={row.hoverPath ? dashActivityPreviews[row.hoverPath] : undefined}
-						previewAccentCss={row.accentColorCss}
-					/>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+	<DashboardActivityFeed rows={aggregatedActivity} {plugin} {hoverParentLeaf} previews={dashActivityPreviews} />
 </section>

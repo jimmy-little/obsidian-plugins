@@ -19,6 +19,8 @@ import {
 } from "./projectNote";
 import {appendProjectMilestone} from "./utils/projectMilestones";
 import type {FulcrumHost} from "./pluginBridge";
+import type {ProjectLogActivityEntry} from "./projectNote";
+import {wikilinkSuggest} from "./textareaWikilinkSuggest";
 import {parseList, parseTaskStatusChoices, resolveProjectsRoot} from "./settingsDefaults";
 import type {IndexedProject, IndexedTask, RecurrenceAnchorMode, TaskReminderSpec} from "./types";
 import {todayLocalISODate} from "./utils/dates";
@@ -697,6 +699,109 @@ export class QuickProjectNoteModal extends Modal {
 		}
 		const ok = await this.host.appendProjectLogEntry(this.projectPath, trimmed);
 		if (ok) this.close();
+	}
+}
+
+/** Edit or delete one inline quick-note entry in a project's log section. */
+export class EditLogEntryModal extends Modal {
+	private text: string;
+	private busy = false;
+	private confirmDelete = false;
+	private suggest: {destroy: () => void} | null = null;
+
+	constructor(
+		app: App,
+		private readonly host: FulcrumHost,
+		private readonly projectPath: string,
+		private readonly entry: ProjectLogActivityEntry,
+		private readonly onDone: () => void | Promise<void>,
+	) {
+		super(app);
+		this.text = entry.title;
+	}
+
+	onOpen(): void {
+		const {contentEl} = this;
+		contentEl.empty();
+		contentEl.addClass("fulcrum-edit-log-modal");
+		contentEl.createEl("h2", {text: "Edit note"});
+		if (this.entry.stampLabel) {
+			contentEl.createEl("p", {cls: "fulcrum-muted", text: this.entry.stampLabel});
+		}
+
+		const ta = contentEl.createEl("textarea", {cls: "fulcrum-edit-log-modal__input"});
+		ta.rows = 5;
+		ta.value = this.text;
+		ta.addEventListener("input", () => {
+			this.text = ta.value;
+		});
+		ta.addEventListener("keydown", (ev) => {
+			// The wikilink popup consumes Enter first (capture phase) while it is open.
+			if (ev.key === "Enter" && !ev.shiftKey) {
+				ev.preventDefault();
+				void this.save();
+			}
+		});
+		this.suggest = wikilinkSuggest(ta, {app: this.app, sourcePath: this.projectPath});
+
+		const row = contentEl.createDiv({cls: "fulcrum-edit-log-modal__buttons"});
+		const del = row.createEl("button", {text: "Delete", cls: "mod-warning"});
+		row.createDiv({cls: "fulcrum-edit-log-modal__spacer"});
+		const cancel = row.createEl("button", {text: "Cancel"});
+		const save = row.createEl("button", {text: "Save", cls: "mod-cta"});
+
+		del.addEventListener("click", () => {
+			if (!this.confirmDelete) {
+				this.confirmDelete = true;
+				del.setText("Click again to delete");
+				return;
+			}
+			void this.remove();
+		});
+		cancel.addEventListener("click", () => this.close());
+		save.addEventListener("click", () => void this.save());
+
+		window.setTimeout(() => {
+			ta.focus();
+			ta.setSelectionRange(ta.value.length, ta.value.length);
+		}, 0);
+	}
+
+	onClose(): void {
+		this.suggest?.destroy();
+		this.suggest = null;
+		this.contentEl.empty();
+	}
+
+	private async save(): Promise<void> {
+		if (this.busy) return;
+		const trimmed = this.text.trim();
+		if (!trimmed) {
+			new Notice("Note can’t be empty — use Delete to remove it.");
+			return;
+		}
+		if (trimmed === this.entry.title.trim()) {
+			this.close();
+			return;
+		}
+		this.busy = true;
+		const ok = await this.host.updateProjectLogEntry(this.projectPath, this.entry, trimmed);
+		this.busy = false;
+		if (ok) {
+			this.close();
+			await this.onDone();
+		}
+	}
+
+	private async remove(): Promise<void> {
+		if (this.busy) return;
+		this.busy = true;
+		const ok = await this.host.deleteProjectLogEntry(this.projectPath, this.entry);
+		this.busy = false;
+		if (ok) {
+			this.close();
+			await this.onDone();
+		}
 	}
 }
 

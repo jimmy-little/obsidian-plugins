@@ -365,6 +365,8 @@ export function buildActivityRowModels(
 		openPath: (path: string) => void;
 		openTask: (t: IndexedTask) => void;
 		formatTracked: (n: number) => string;
+		/** When set, clicking an inline log row opens this (edit/delete) instead of the project note. */
+		editLogEntry?: (entry: ProjectLogActivityEntry) => void;
 	},
 ): ActivityRowModel[] {
 	const items: ActivityRowModel[] = [];
@@ -418,7 +420,8 @@ export function buildActivityRowModels(
 			sortMs: e.sortMs,
 			title: e.title,
 			chips: chipsForLog(e),
-			open: () => deps.openPath(deps.projectPath),
+			open: () =>
+				deps.editLogEntry ? deps.editLogEntry(e) : deps.openPath(deps.projectPath),
 			timelineEmoji: leadingTimelineEmojiFromNoteType(e.noteType),
 		});
 	}
@@ -957,4 +960,126 @@ export function buildAggregatedActivityRows(
 
 	items.sort((a, b) => b.sortMs - a.sortMs);
 	return items;
+}
+
+/**
+ * Cheapest possible "when did this project last have any activity" — same sources and exclusion
+ * rules as {@link buildAggregatedActivityRows}, but tracks only the single newest timestamp+title
+ * instead of building a full chip/title/accent row per item. Used per-project (once for every
+ * active project), where building the full row objects for a years-long lookback would be far
+ * more work than the dashboard actually needs just to show a day count.
+ */
+export function findMostRecentProjectActivity(
+	input: ProjectActivityInput,
+	doneTask: Set<string>,
+): {sortMs: number; title: string} | null {
+	const {rollup, logEntries} = input;
+	const meetingPaths = new Set(rollup.meetings.map((m) => m.file.path));
+	let best: {sortMs: number; title: string} | null = null;
+	const consider = (sortMs: number, title: string): void => {
+		if (!best || sortMs > best.sortMs) best = {sortMs, title};
+	};
+
+	for (const n of rollup.atomicNotes) {
+		if (meetingPaths.has(n.file.path)) continue;
+		if (atomicNoteExcludedFromActivityFeed(n)) continue;
+		consider(sortMsForAtomicNote(n), n.entryTitle);
+	}
+	for (const t of rollup.tasks) {
+		if (completedTaskExcludedFromActivityFeed(t, doneTask)) continue;
+		consider(t.file.stat.mtime, t.title);
+	}
+	for (const m of rollup.meetings) {
+		const sortMs = sortMsForMeeting(m);
+		if (meetingExcludedFromActivityFeedBySortMs(sortMs)) continue;
+		consider(sortMs, m.title?.trim() || m.file.basename.replace(/\.md$/i, ""));
+	}
+	for (const e of logEntries) {
+		if (logEntryExcludedFromActivityFeed(e.sortMs)) continue;
+		consider(e.sortMs, e.title);
+	}
+	return best;
+}
+
+/**
+ * Raw activity timestamps for a single project, trailing `daysBack` days — same four sources and
+ * exclusion rules as {@link findMostRecentProjectActivity}, but keeps every timestamp instead of
+ * only the newest. Feeds `@obsidian-suite/heatmap`'s `countsFromTimestamps` for the project page's
+ * header activity graph.
+ */
+export function collectProjectActivityTimestamps(
+	input: ProjectActivityInput,
+	doneTask: Set<string>,
+	daysBack = 90,
+): number[] {
+	const {rollup, logEntries} = input;
+	const meetingPaths = new Set(rollup.meetings.map((m) => m.file.path));
+	const cutoffMs = Date.now() - daysBack * 86400000;
+	const out: number[] = [];
+
+	for (const n of rollup.atomicNotes) {
+		if (meetingPaths.has(n.file.path)) continue;
+		if (atomicNoteExcludedFromActivityFeed(n)) continue;
+		const sortMs = sortMsForAtomicNote(n);
+		if (sortMs >= cutoffMs) out.push(sortMs);
+	}
+	for (const t of rollup.tasks) {
+		if (completedTaskExcludedFromActivityFeed(t, doneTask)) continue;
+		if (t.file.stat.mtime >= cutoffMs) out.push(t.file.stat.mtime);
+	}
+	for (const m of rollup.meetings) {
+		const sortMs = sortMsForMeeting(m);
+		if (meetingExcludedFromActivityFeedBySortMs(sortMs)) continue;
+		if (sortMs >= cutoffMs) out.push(sortMs);
+	}
+	for (const e of logEntries) {
+		if (logEntryExcludedFromActivityFeed(e.sortMs)) continue;
+		if (e.sortMs >= cutoffMs) out.push(e.sortMs);
+	}
+	return out;
+}
+
+export type ActivityDayGroup = {
+	label: string;
+	rows: ActivityRowModel[];
+};
+
+function startOfLocalDayMs(ms: number): number {
+	const d = new Date(ms);
+	d.setHours(0, 0, 0, 0);
+	return d.getTime();
+}
+
+/**
+ * Groups an already-sorted (newest first) activity feed into calendar-day buckets, labeled
+ * "Today" / "Yesterday" / a short date for anything older. Presentation-only — no new activity
+ * source, just a transform of {@link buildAggregatedActivityRows}'s own output.
+ */
+export function groupActivityRowsByDay(rows: ActivityRowModel[]): ActivityDayGroup[] {
+	const todayStart = startOfLocalDayMs(Date.now());
+	const yesterdayStart = todayStart - 86400000;
+	const groups: ActivityDayGroup[] = [];
+	let currentDayStart: number | null = null;
+	let currentRows: ActivityRowModel[] = [];
+	const flush = (): void => {
+		if (currentDayStart == null) return;
+		const label =
+			currentDayStart === todayStart
+				? "Today"
+				: currentDayStart === yesterdayStart
+					? "Yesterday"
+					: formatShortMonthDayFromMs(currentDayStart);
+		groups.push({label, rows: currentRows});
+	};
+	for (const row of rows) {
+		const dayStart = startOfLocalDayMs(row.sortMs);
+		if (dayStart !== currentDayStart) {
+			flush();
+			currentDayStart = dayStart;
+			currentRows = [];
+		}
+		currentRows.push(row);
+	}
+	flush();
+	return groups;
 }

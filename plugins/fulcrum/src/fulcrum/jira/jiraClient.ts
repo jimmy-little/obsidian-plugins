@@ -12,7 +12,19 @@ import {
 	jiraErrorDetail,
 	jiraMentionScanJql,
 } from "./jiraFormat";
-import type {JiraActivityItem, JiraActivityResult, JiraConnectionResult} from "./jiraTypes";
+import {
+	jiraEpicKeyFromFields,
+	jiraHierarchyLevel,
+	jiraIssueTypeLabel,
+	jiraParentIssueKeyFromFields,
+	JIRA_ISSUE_HIERARCHY_SEARCH_FIELDS,
+} from "./jiraHierarchy";
+import type {
+	JiraActivityItem,
+	JiraActivityResult,
+	JiraConnectionResult,
+	JiraEpicHeader,
+} from "./jiraTypes";
 
 /** Caps match the plan: enough to be useful without hammering the API on every Today refresh. */
 const ASSIGNED_MAX_RESULTS = 50;
@@ -31,6 +43,7 @@ interface CacheEntry {
 	cacheKey: string;
 	at: number;
 	items: JiraActivityItem[];
+	epicByKey: Record<string, JiraEpicHeader>;
 }
 
 let cache: CacheEntry | null = null;
@@ -126,7 +139,7 @@ export async function testJiraConnection(email: string, apiToken: string): Promi
 
 interface JiraIssueJson {
 	key: string;
-	fields?: {summary?: string; updated?: string};
+	fields?: Record<string, unknown> & {summary?: string; updated?: string};
 }
 
 export interface JiraIssueDetail {
@@ -149,14 +162,64 @@ interface JiraIssueLite {
 	key: string;
 	title: string;
 	updated: string;
+	issueTypeName: string;
+	hierarchyLevel: number | null;
+	epicKey: string | null;
+	parentIssueKey: string | null;
 }
 
 function toIssueLite(raw: JiraIssueJson): JiraIssueLite {
+	const fields = raw.fields;
 	return {
 		key: raw.key,
-		title: raw.fields?.summary?.trim() || raw.key,
-		updated: raw.fields?.updated ?? "",
+		title: (fields?.summary as string | undefined)?.trim() || raw.key,
+		updated: (fields?.updated as string | undefined) ?? "",
+		issueTypeName: jiraIssueTypeLabel(fields?.issuetype),
+		hierarchyLevel: jiraHierarchyLevel(fields?.issuetype),
+		epicKey: jiraEpicKeyFromFields(fields),
+		parentIssueKey: jiraParentIssueKeyFromFields(fields),
 	};
+}
+
+function toTicketActivityItem(issue: JiraIssueLite): JiraActivityItem {
+	return {
+		key: `jira-ticket:${issue.key}`,
+		kind: "ticket",
+		issueKey: issue.key,
+		issueTitle: issue.title,
+		timestampIso: issue.updated,
+		url: jiraBrowseUrl(issue.key),
+		issueTypeName: issue.issueTypeName,
+		hierarchyLevel: issue.hierarchyLevel,
+		epicKey: issue.epicKey,
+		parentIssueKey: issue.parentIssueKey,
+	};
+}
+
+async function fetchEpicHeadersForKeys(
+	creds: JiraCredentials,
+	epicKeys: string[],
+	presentTicketKeys: Set<string>,
+): Promise<Record<string, JiraEpicHeader>> {
+	const missing = [...new Set(epicKeys.map((k) => k.trim()).filter(Boolean))].filter(
+		(k) => !presentTicketKeys.has(k),
+	);
+	if (missing.length === 0) return {};
+	const jql = `key in (${missing.map((k) => `"${k}"`).join(",")}) ORDER BY updated DESC`;
+	const epics = await searchJql(creds, jql, [...JIRA_ISSUE_HIERARCHY_SEARCH_FIELDS], missing.length);
+	const out: Record<string, JiraEpicHeader> = {};
+	for (const epic of epics) {
+		const isEpic =
+			epic.hierarchyLevel === 1 || epic.issueTypeName.trim().toLowerCase() === "epic";
+		if (!isEpic) continue;
+		out[epic.key] = {
+			issueKey: epic.key,
+			issueTitle: epic.title,
+			timestampIso: epic.updated,
+			url: jiraBrowseUrl(epic.key),
+		};
+	}
+	return out;
 }
 
 async function searchJql(
@@ -280,7 +343,7 @@ export async function fetchJiraTodayActivity(email: string, apiToken: string): P
 	const cacheKey = `${creds.email}:${creds.apiToken}`;
 	const now = Date.now();
 	if (cache && cache.cacheKey === cacheKey && now - cache.at < CACHE_TTL_MS) {
-		return {items: cache.items};
+		return {items: cache.items, epicByKey: cache.epicByKey};
 	}
 
 	try {
@@ -298,17 +361,15 @@ export async function fetchJiraTodayActivity(email: string, apiToken: string): P
 		const assigned = await searchJql(
 			creds,
 			jiraAssignedJql(),
-			["summary", "updated", "status", "assignee"],
+			[...JIRA_ISSUE_HIERARCHY_SEARCH_FIELDS],
 			ASSIGNED_MAX_RESULTS,
 		);
-		const ticketItems: JiraActivityItem[] = assigned.map((issue) => ({
-			key: `jira-ticket:${issue.key}`,
-			kind: "ticket",
-			issueKey: issue.key,
-			issueTitle: issue.title,
-			timestampIso: issue.updated,
-			url: jiraBrowseUrl(issue.key),
-		}));
+		const ticketItems: JiraActivityItem[] = assigned.map(toTicketActivityItem);
+		const ticketKeySet = new Set(assigned.map((i) => i.key));
+		const epicKeysNeeded = assigned
+			.map((i) => i.epicKey)
+			.filter((k): k is string => Boolean(k?.trim()));
+		const epicByKey = await fetchEpicHeadersForKeys(creds, epicKeysNeeded, ticketKeySet);
 
 		const scanIssues = await searchJql(
 			creds,
@@ -339,8 +400,8 @@ export async function fetchJiraTodayActivity(email: string, apiToken: string): P
 		}
 
 		const items = [...ticketItems, ...commentItems];
-		cache = {cacheKey, at: now, items};
-		return {items};
+		cache = {cacheKey, at: now, items, epicByKey};
+		return {items, epicByKey};
 	} catch (e) {
 		return {items: [], error: e instanceof Error ? e.message : "Could not load Jira activity."};
 	}

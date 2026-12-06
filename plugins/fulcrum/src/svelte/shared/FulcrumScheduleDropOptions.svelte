@@ -6,7 +6,7 @@
 
 	function handleChange(ev: Event): void {
 		const v = (ev.currentTarget as HTMLSelectElement).value;
-		if (v === "due" || v === "scheduled" || v === "ask") void onChange(v);
+		if (v === "due" || v === "scheduled" || v === "ask" || v === "both") void onChange(v);
 	}
 </script>
 
@@ -20,6 +20,7 @@
 	>
 		<option value="due">Due</option>
 		<option value="scheduled">Scheduled</option>
+		<option value="both">Both</option>
 		<option value="ask">Ask each time</option>
 	</select>
 </label>

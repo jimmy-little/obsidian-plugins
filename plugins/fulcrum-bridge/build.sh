@@ -2,11 +2,31 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then
-  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+resolve_developer_dir() {
+  local selected
+  selected="$(xcode-select -p 2>/dev/null || true)"
+  if [[ -n "$selected" && "$selected" != *CommandLineTools* && -d "$selected" ]]; then
+    printf '%s\n' "$selected"
+    return 0
+  fi
+  for candidate in \
+    /Applications/Xcode.app/Contents/Developer \
+    /Applications/Xcode-beta.app/Contents/Developer; do
+    if [[ -d "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if DEV_DIR="$(resolve_developer_dir)"; then
+  export DEVELOPER_DIR="$DEV_DIR"
 else
   echo "Fulcrum Bridge requires Xcode (not Command Line Tools alone)." >&2
-  echo "Install Xcode, then run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" >&2
+  echo "Install Xcode, then run:" >&2
+  echo "  sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" >&2
+  echo "  # or: sudo xcode-select -s /Applications/Xcode-beta.app/Contents/Developer" >&2
   exit 1
 fi
 

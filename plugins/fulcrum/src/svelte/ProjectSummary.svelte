@@ -12,6 +12,45 @@
 			},
 		};
 	}
+
+	/** Project-page header activity bar graph: one bar per day over `daysBack` days, height ~ that day's activity count. */
+	function activityBarGraph(node: HTMLElement, params: {timestamps: number[]; accentColor: string}) {
+		const daysBack = 180;
+		function render(): void {
+			node.replaceChildren();
+			const counts = countsFromTimestamps(params.timestamps);
+			const today = startOfLocalDay(new Date());
+			const dayCounts: number[] = [];
+			let max = 1;
+			for (let i = daysBack - 1; i >= 0; i--) {
+				const n = counts.get(toISODateLocal(addDays(today, -i))) ?? 0;
+				dayCounts.push(n);
+				if (n > max) max = n;
+			}
+			const frag = document.createDocumentFragment();
+			for (const n of dayCounts) {
+				const bar = document.createElement("div");
+				bar.className = "fulcrum-activity-bars__bar";
+				const ratio = n / max;
+				bar.style.height = n === 0 ? "8%" : `${Math.max(14, Math.round(ratio * 100))}%`;
+				bar.style.background = params.accentColor;
+				bar.style.opacity = n === 0 ? "0.22" : String(0.4 + ratio * 0.6);
+				if (n > 0) bar.title = `${n} update${n === 1 ? "" : "s"}`;
+				frag.appendChild(bar);
+			}
+			node.appendChild(frag);
+		}
+		render();
+		return {
+			update(p: typeof params) {
+				params = p;
+				render();
+			},
+			destroy() {
+				node.replaceChildren();
+			},
+		};
+	}
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import {indexRevision, settingsRevision} from "../fulcrum/stores";
 	import {isDoneStatus, parseDoneStatusSet, parseList} from "../fulcrum/settingsDefaults";
@@ -26,13 +65,20 @@
 	import {
 		buildActivityRowModels,
 		buildNextUpSegments,
+		collectProjectActivityTimestamps,
 		leadingTimelineEmojiFromNoteType,
+		sortMsForMeeting,
+		sortMsForAtomicNote,
 	} from "../fulcrum/utils/projectActivity";
+	import {addDays, countsFromTimestamps, startOfLocalDay, toISODateLocal} from "@obsidian-suite/heatmap";
 	import {preferLightForegroundOnAccentCss} from "../fulcrum/utils/projectVisual";
 	import type {ProjectLogActivityEntry} from "../fulcrum/projectNote";
 	import {loadActivityFeedPreviews} from "../fulcrum/loadActivityFeedPreviews";
 	import ActivityRow from "./ActivityRow.svelte";
+	import DashboardActivityFeed from "./DashboardActivityFeed.svelte";
+	import {wikilinkSuggest} from "../fulcrum/textareaWikilinkSuggest";
 	import NextUpMeetingCard from "./NextUpMeetingCard.svelte";
+	import NoteCard from "./NoteCard.svelte";
 	import TaskCard from "./TaskCard.svelte";
 	import TaskListPanel from "./TaskListPanel.svelte";
 	import KanbanMain from "./KanbanMain.svelte";
@@ -50,9 +96,20 @@
 	import {readProjectOmniFocusLink} from "../omnifocus/mapping";
 	import ProjectOmniFocusLinkPill from "./ProjectOmniFocusLinkPill.svelte";
 
-	type ProjectSummaryTab = "overview" | "board" | "timeline" | "calendar" | "files";
+	type ProjectSummaryTab =
+		| "overview"
+		| "meetings"
+		| "tasks"
+		| "notes"
+		| "board"
+		| "timeline"
+		| "calendar"
+		| "files";
 	const PROJECT_TABS: {id: ProjectSummaryTab; label: string}[] = [
 		{id: "overview", label: "Overview"},
+		{id: "meetings", label: "Meetings"},
+		{id: "tasks", label: "Tasks"},
+		{id: "notes", label: "Notes"},
 		{id: "board", label: "Board"},
 		{id: "timeline", label: "Timeline"},
 		{id: "calendar", label: "Calendar"},
@@ -120,6 +177,14 @@
 
 	$: sRev = $settingsRevision;
 	$: quickNoteThemes = (void sRev, plugin.settings.quickNoteThemes ?? []);
+
+	// Header creation buttons: same gates + host calls as showFulcrumProjectCardContextMenu's
+	// "New note from template" / "New task" / "New task note" items, just promoted to visible buttons.
+	$: canNewNoteFromTemplate = (void sRev, Boolean(plugin.settings.projectNewNoteTemplatePath?.trim()));
+	$: canNewInlineTask =
+		(void sRev, plugin.settings.taskSourceMode === "obsidianTasks" || plugin.settings.taskSourceMode === "both");
+	$: canNewTaskNote =
+		(void sRev, plugin.settings.taskSourceMode === "taskNotes" || plugin.settings.taskSourceMode === "both");
 
 	async function loadLogActivity(): Promise<void> {
 		logEntries = await plugin.loadProjectLogActivity(projectPath);
@@ -232,6 +297,24 @@
 	$: nextUpMeetings = nextUpSeg.meetings;
 	$: nextUpListItems = nextUpSeg.items;
 
+	// Meetings tab: every meeting for this project (not the capped "next up" glance above).
+	$: sortedMeetings = rollup
+		? [...rollup.meetings].sort((a, b) => sortMsForMeeting(b) - sortMsForMeeting(a))
+		: [];
+	$: upcomingMeetings = [...sortedMeetings].reverse().filter((m) => sortMsForMeeting(m) >= Date.now());
+	$: pastMeetings = sortedMeetings.filter((m) => sortMsForMeeting(m) < Date.now());
+
+	// Notes tab: every atomic note linked to this project (excluding ones that are actually
+	// meetings — those live on the Meetings tab), most recent first.
+	$: sortedAtomicNotes = rollup
+		? (() => {
+				const meetingPaths = new Set(rollup!.meetings.map((m) => m.file.path));
+				return [...rollup!.atomicNotes]
+					.filter((n) => !meetingPaths.has(n.file.path))
+					.sort((a, b) => sortMsForAtomicNote(b) - sortMsForAtomicNote(a));
+			})()
+		: [];
+
 	$: activityRows = rollup
 		? buildActivityRowModels(rollup, logEntries, {
 				projectPath,
@@ -239,8 +322,12 @@
 				openPath,
 				openTask: (t) => plugin.openIndexedTask(t, hoverParentLeaf),
 				formatTracked: formatTrackedMinutesShort,
+				editLogEntry: (entry) =>
+					plugin.openEditLogEntryModal(projectPath, entry, () => loadLogActivity()),
 			})
 		: [];
+
+	$: activityTimestamps = rollup ? collectProjectActivityTimestamps({rollup, logEntries}, doneTask, 180) : [];
 
 	let activityFeedPreviews: Record<string, string> = {};
 
@@ -255,7 +342,7 @@
 		const rows = activityRows;
 		const vault = plugin.app.vault;
 		const entryField = plugin.settings.atomicNoteEntryField;
-		void loadActivityFeedPreviews(vault, rows, entryField, 10).then((m) => {
+		void loadActivityFeedPreviews(vault, rows, entryField, plugin.settings.projectLogPreviewMaxLines).then((m) => {
 			if (key !== activityFeedPreviewKey) return;
 			activityFeedPreviews = m;
 		});
@@ -287,10 +374,8 @@
 				? "solid"
 				: "plain";
 
-	/** White/light text on banner (image, or solid color that reads as “dark” via WCAG luminance). */
-	$: bannerLightFg =
-		bannerMode === "image" ||
-		(bannerMode === "solid" && !!rollup && preferLightForegroundOnAccentCss(rollup.accentColorCss));
+	/** White/light text on banner — only for a banner image; the solid/gradient mode is subtle enough to always use theme-adaptive text. */
+	$: bannerLightFg = bannerMode === "image";
 
 	/** Text/icon color on solid buttons that use project color as background. */
 	$: ctaFgOnAccent = !rollup
@@ -361,7 +446,9 @@
 			class:fulcrum-project-banner--image={bannerMode === "image"}
 			class:fulcrum-project-banner--solid={bannerMode === "solid"}
 			class:fulcrum-project-banner--plain={bannerMode === "plain"}
-			style={bannerMode === "solid" ? `background-color: ${rollup.accentColorCss};` : undefined}
+			style={bannerMode === "solid"
+				? `background: linear-gradient(135deg, color-mix(in srgb, ${rollup.accentColorCss} 40%, var(--background-primary)) 0%, color-mix(in srgb, ${rollup.accentColorCss} 12%, var(--background-primary)) 55%, var(--background-primary) 100%);`
+				: undefined}
 		>
 			{#if rollup.hasBannerImage && rollup.bannerImageSrc}
 				<img class="fulcrum-project-banner__img" src={rollup.bannerImageSrc} alt="" />
@@ -497,6 +584,48 @@
 					<div class="fulcrum-project-banner__head-actions-col">
 						<div class="fulcrum-project-banner__head-actions">
 							<ProjectHeaderActiveTimers {plugin} {projectPath} />
+							{#if canNewNoteFromTemplate}
+								<button
+									type="button"
+									class="fulcrum-banner-btn fulcrum-banner-btn--icon-only"
+									aria-label="New note from template"
+									title="New note from template"
+									on:click={() => void plugin.createNewNoteFromTemplateForProject(projectPath, hoverParentLeaf)}
+								>
+									<span class="fulcrum-banner-btn__icon" use:bannerBtnIcon={"file-plus"} aria-hidden="true"></span>
+								</button>
+							{/if}
+							{#if canNewInlineTask}
+								<button
+									type="button"
+									class="fulcrum-banner-btn fulcrum-banner-btn--icon-only"
+									aria-label="New task"
+									title="New task"
+									on:click={() => plugin.openNewInlineTaskForProject(projectPath)}
+								>
+									<span class="fulcrum-banner-btn__icon" use:bannerBtnIcon={"square-check"} aria-hidden="true"></span>
+								</button>
+							{/if}
+							{#if canNewTaskNote}
+								<button
+									type="button"
+									class="fulcrum-banner-btn fulcrum-banner-btn--icon-only"
+									aria-label="New task note"
+									title="New task note"
+									on:click={() => plugin.openTaskNoteCreateForProject(projectPath)}
+								>
+									<span class="fulcrum-banner-btn__icon" use:bannerBtnIcon={"file-plus-2"} aria-hidden="true"></span>
+								</button>
+							{/if}
+							<button
+								type="button"
+								class="fulcrum-banner-btn fulcrum-banner-btn--icon-only"
+								aria-label="Quick note"
+								title="Quick note"
+								on:click={() => plugin.openQuickProjectNoteModal(projectPath)}
+							>
+								<span class="fulcrum-banner-btn__icon" use:bannerBtnIcon={"notebook-pen"} aria-hidden="true"></span>
+							</button>
 							{#if statusPillText}
 								<button
 									type="button"
@@ -528,8 +657,43 @@
 						</div>
 					</div>
 				</div>
+				<div class="fulcrum-project-banner__activity-graph-row">
+						<div
+							class="fulcrum-project-banner__activity-graph"
+							use:activityBarGraph={{
+								timestamps: activityTimestamps,
+								accentColor: rollup.accentColorCss,
+							}}
+							role="img"
+							aria-label="Project activity in the last 180 days"
+						></div>
+						<span class="fulcrum-project-banner__activity-graph-label">Activity · last 180 days</span>
+					</div>
+				</div>
 			</div>
-		</div>
+
+		<div class="fulcrum-hero-row fulcrum-hero-row--quad fulcrum-project-hero-row">
+				<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
+					<div class="fulcrum-mega-stat__value">
+						{formatTrackedMinutesShort(rollup.aggregatedTrackedMinutes) || "0m"}
+					</div>
+					<div class="fulcrum-mega-stat__label">Time tracked</div>
+				</div>
+				<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
+					<div class="fulcrum-mega-stat__value">
+						{rollup.doneTasks}<span class="fulcrum-mega-stat__sub"> / {rollup.totalTasks}</span>
+					</div>
+					<div class="fulcrum-mega-stat__label">Completed</div>
+				</div>
+				<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
+					<div class="fulcrum-mega-stat__value">{rollup.openTasks}</div>
+					<div class="fulcrum-mega-stat__label">Open tasks</div>
+				</div>
+				<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
+					<div class="fulcrum-mega-stat__value">{rollup.atomicNotes.length}</div>
+					<div class="fulcrum-mega-stat__label">Notes</div>
+				</div>
+			</div>
 
 		<nav class="fulcrum-project-tabs" aria-label="Project views">
 			{#each PROJECT_TABS as tab (tab.id)}
@@ -539,9 +703,7 @@
 					class:fulcrum-project-tabs__btn--active={activeTab === tab.id}
 					aria-selected={activeTab === tab.id}
 					role="tab"
-					style={activeTab === tab.id
-						? `--fulcrum-tab-accent: ${rollup.accentColorCss}; --fulcrum-tab-fg: ${ctaFgOnAccent};`
-						: undefined}
+					style={activeTab === tab.id ? `--fulcrum-tab-accent: ${rollup.accentColorCss};` : undefined}
 					on:click={() => selectTab(tab.id)}
 				>
 					{tab.label}
@@ -556,6 +718,9 @@
 				activeTab === "calendar" ||
 				activeTab === "timeline"}
 			class:fulcrum-project-tab-panel--scroll={activeTab === "overview" ||
+				activeTab === "meetings" ||
+				activeTab === "tasks" ||
+				activeTab === "notes" ||
 				activeTab === "files"}
 		>
 		{#if activeTab === "overview"}
@@ -587,29 +752,6 @@
 			</div>
 		</div>
 
-		<div class="fulcrum-hero-row fulcrum-hero-row--quad">
-			<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
-				<div class="fulcrum-mega-stat__value">
-					{formatTrackedMinutesShort(rollup.aggregatedTrackedMinutes) || "0m"}
-				</div>
-				<div class="fulcrum-mega-stat__label">Time tracked</div>
-			</div>
-			<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
-				<div class="fulcrum-mega-stat__value">
-					{rollup.doneTasks}<span class="fulcrum-mega-stat__sub"> / {rollup.totalTasks}</span>
-				</div>
-				<div class="fulcrum-mega-stat__label">Completed</div>
-			</div>
-			<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
-				<div class="fulcrum-mega-stat__value">{rollup.openTasks}</div>
-				<div class="fulcrum-mega-stat__label">Open tasks</div>
-			</div>
-			<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
-				<div class="fulcrum-mega-stat__value">{rollup.atomicNotes.length}</div>
-				<div class="fulcrum-mega-stat__label">Notes</div>
-			</div>
-		</div>
-
 		<ProjectActiveTimers {plugin} {projectPath} />
 
 		<section class="fulcrum-section fulcrum-section--quick-notes" aria-label="Quick notes">
@@ -619,6 +761,7 @@
 					rows="1"
 					placeholder="Add a quick note…"
 					bind:value={logDraft}
+					use:wikilinkSuggest={{app: plugin.app, sourcePath: projectPath}}
 					disabled={logBusy}
 					on:keydown={onQuickNoteKeydown}
 				/>
@@ -682,19 +825,6 @@
 			{/if}
 		</section>
 
-		<section class="fulcrum-section fulcrum-section--project-task-list" aria-label="Tasks">
-			<div class="fulcrum-section-head">
-				<h2 class="fulcrum-section-head__title">Tasks</h2>
-			</div>
-			<TaskListPanel
-				{plugin}
-				{hoverParentLeaf}
-				filterProjectPath={projectPath}
-				embedded={true}
-				scheduleDragContext={false}
-			/>
-		</section>
-
 		<ProjectPageSections {plugin} {projectPath} />
 
 		<section class="fulcrum-section">
@@ -703,31 +833,15 @@
 				<p class="fulcrum-muted">
 					Add atomic note folder prefixes in Fulcrum settings to include linked notes here.
 				</p>
-			{:else if activityRows.length === 0}
-				<p class="fulcrum-muted">No activity to show yet.</p>
 			{:else}
-				<ul class="fulcrum-activity-list fulcrum-activity-list--timeline">
-					{#each activityRows as row}
-						<li>
-							<ActivityRow
-								variant="timeline"
-								title={row.title}
-								chips={row.chips}
-								kind={row.kind}
-								task={row.task}
-								timelineEmoji={row.timelineEmoji}
-								whenClick={row.open}
-								{plugin}
-								hoverParentLeaf={hoverParentLeaf}
-								hoverPath={row.hoverPath}
-								suppressHoverPreview={true}
-								accentColorCss={rollup.accentColorCss}
-								bodyPreview={row.hoverPath ? activityFeedPreviews[row.hoverPath] : undefined}
-								previewAccentCss={rollup.accentColorCss}
-							/>
-						</li>
-					{/each}
-				</ul>
+				<DashboardActivityFeed
+					rows={activityRows}
+					{plugin}
+					{hoverParentLeaf}
+					previews={activityFeedPreviews}
+					accentColorCss={rollup.accentColorCss}
+					emptyMessage="No activity to show yet."
+				/>
 			{/if}
 		</section>
 
@@ -742,6 +856,55 @@
 			</section>
 		{/if}
 
+		{:else if activeTab === "meetings"}
+			{#if upcomingMeetings.length === 0 && pastMeetings.length === 0}
+				<p class="fulcrum-muted">No meetings linked to this project yet.</p>
+			{:else}
+				{#if upcomingMeetings.length > 0}
+					<section class="fulcrum-section">
+						<h2>Upcoming</h2>
+						<div class="fulcrum-next-up-meetings-row" role="list" aria-label="Upcoming meetings">
+							{#each upcomingMeetings as m (m.file.path)}
+								<div class="fulcrum-next-up-meetings-row__cell" role="listitem">
+									<NextUpMeetingCard meeting={m} onOpen={openPath} />
+								</div>
+							{/each}
+						</div>
+					</section>
+				{/if}
+				{#if pastMeetings.length > 0}
+					<section class="fulcrum-section">
+						<h2>Past</h2>
+						<div class="fulcrum-next-up-meetings-row" role="list" aria-label="Past meetings">
+							{#each pastMeetings as m (m.file.path)}
+								<div class="fulcrum-next-up-meetings-row__cell" role="listitem">
+									<NextUpMeetingCard meeting={m} onOpen={openPath} />
+								</div>
+							{/each}
+						</div>
+					</section>
+				{/if}
+			{/if}
+		{:else if activeTab === "tasks"}
+			<TaskListPanel
+				{plugin}
+				{hoverParentLeaf}
+				filterProjectPath={projectPath}
+				embedded={true}
+				scheduleDragContext={false}
+			/>
+		{:else if activeTab === "notes"}
+			{#if sortedAtomicNotes.length === 0}
+				<p class="fulcrum-muted">No notes linked to this project yet.</p>
+			{:else}
+				<div class="fulcrum-next-up-meetings-row" role="list" aria-label="Notes">
+					{#each sortedAtomicNotes as n (n.file.path)}
+						<div class="fulcrum-next-up-meetings-row__cell" role="listitem">
+							<NoteCard note={n} onOpen={openPath} />
+						</div>
+					{/each}
+				</div>
+			{/if}
 		{:else if activeTab === "board"}
 			<KanbanMain {plugin} {hoverParentLeaf} filterProjectPath={projectPath} embedded={true} />
 		{:else if activeTab === "timeline"}

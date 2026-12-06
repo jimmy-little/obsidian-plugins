@@ -1,5 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {
+	deleteLogEntryFromBody,
+	editLogEntryInBody,
 	formatQuickNoteLogBlock,
 	parseProjectLogLines,
 	splitLogSectionIntoBlocks,
@@ -70,5 +72,45 @@ describe("parseProjectLogLines", () => {
 		expect(entry?.title).toBe("Stakeholder sync");
 		expect(entry?.noteType).toBe("☎️ Communication");
 		expect(entry?.rawBlock).toBe(block);
+	});
+});
+
+describe("editLogEntryInBody / deleteLogEntryFromBody", () => {
+	const H = "## Log";
+	const a = "- <!-- fulcrum-log:1000 -->1/1/26 — first note";
+	const b = "- <!-- fulcrum-log:2000 -->1/2/26 — second note";
+	const themed = [
+		"- <!-- fulcrum-log:3000 -->1/3/26 — themed",
+		"  type:: ☎️ Call",
+		"  entry:: themed",
+		"  project:: [[P]]",
+	];
+	const body = ["# P", "", H, "", a, b, ...themed, "", "## Next", "- keep"].join("\n");
+
+	it("edits only the targeted entry, keeping stamp and id", () => {
+		const out = editLogEntryInBody(body, H, b, "second [[Note]] edited")!;
+		expect(out).toContain("- <!-- fulcrum-log:2000 -->1/2/26 — second [[Note]] edited");
+		expect(out).toContain(a);
+		expect(out).toContain("- keep");
+	});
+
+	it("updates the entry:: field of themed entries", () => {
+		const out = editLogEntryInBody(body, H, themed[0]!, "new text")!;
+		expect(out).toContain("1/3/26 — new text");
+		expect(out).toContain("  entry:: new text");
+		expect(out).toContain("  type:: ☎️ Call");
+	});
+
+	it("deletes a whole block including inline fields", () => {
+		const out = deleteLogEntryFromBody(body, H, themed[0]!)!;
+		expect(out).not.toContain("themed");
+		expect(out).not.toContain("entry::");
+		expect(out).toContain(b);
+		expect(out).toContain("## Next");
+	});
+
+	it("returns null when the entry is gone or outside the log section", () => {
+		expect(editLogEntryInBody(body, H, "- <!-- fulcrum-log:9 -->x — y", "z")).toBeNull();
+		expect(deleteLogEntryFromBody(body, H, "- keep")).toBeNull();
 	});
 });

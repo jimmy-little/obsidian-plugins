@@ -21,15 +21,28 @@ export function isUnderFolder(filePath: string, folder: string): boolean {
 /**
  * When projects live in `root/StatusName/...`, returns that status segment (lowercased).
  * Files directly in `root` (not in a subfolder) → `"active"`.
+ *
+ * When `validStatuses` is given and non-empty, the first path segment is only trusted as a status
+ * when it's a recognized name — otherwise returns `null` so the caller can fall back (e.g. to
+ * frontmatter). Without this check, a project that hasn't been filed into a status folder yet (it
+ * sits in its own folder directly under `root`, e.g. `root/My Project/My Project.md`) would have its
+ * own folder/project name mistaken for a status, since that first segment looks identical in shape
+ * to a real `root/StatusName/Project.md` layout.
  */
-export function projectStatusFromSubfolderLayout(filePath: string, root: string): string {
+export function projectStatusFromSubfolderLayout(
+	filePath: string,
+	root: string,
+	validStatuses?: ReadonlySet<string>,
+): string | null {
 	const r = normalizeVaultRelPath(root);
 	const p = filePath.replace(/^\/+/, "");
 	if (!r || !p.startsWith(r + "/")) return "active";
 	const rel = p.slice(r.length + 1);
 	const parts = rel.split("/").filter(Boolean);
 	if (parts.length < 2) return "active";
-	return parts[0]!.toLowerCase();
+	const candidate = parts[0]!.toLowerCase();
+	if (validStatuses && validStatuses.size > 0 && !validStatuses.has(candidate)) return null;
+	return candidate;
 }
 
 /**

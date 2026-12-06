@@ -482,6 +482,7 @@ export class VaultIndex {
 		const areasRoot = resolveAreasRoot(s);
 		const projectsRoot = resolveProjectsRoot(s);
 		const statusKey = s.projectStatusField.trim().replace(/:+$/u, "") || "status";
+		const validSubfolderStatuses = new Set(parseList(s.projectStatuses).map((x) => x.toLowerCase()));
 
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			if (this.shouldYield()) {
@@ -528,7 +529,8 @@ export class VaultIndex {
 				const areaFile = areaFilesResolved[0] ?? null;
 				const statusRaw =
 					s.projectStatusIndication === "subfolder"
-						? projectStatusFromSubfolderLayout(path, projectsRoot)
+						? (projectStatusFromSubfolderLayout(path, projectsRoot, validSubfolderStatuses) ??
+							(fmString(fm, statusKey) ?? "active").toLowerCase())
 						: (fmString(fm, statusKey) ?? "active").toLowerCase();
 				const endRaw =
 					fmString(fm, "endDate") ??

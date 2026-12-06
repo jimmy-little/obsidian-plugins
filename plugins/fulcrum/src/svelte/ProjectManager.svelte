@@ -12,18 +12,15 @@
 	import TasksMonthHeatmap from "./TasksMonthHeatmap.svelte";
 	import ProjectListPanel from "./ProjectListPanel.svelte";
 	import TaskListPanel from "./TaskListPanel.svelte";
-	import {settingsRevision, areaFilterState, indexRevision} from "../fulcrum/stores";
+	import {settingsRevision, indexRevision} from "../fulcrum/stores";
+	import {formatFriendlyLongDate} from "../fulcrum/utils/dates";
 	import ProjectSummary from "./ProjectSummary.svelte";
 	import AreaFilterPanel from "./AreaFilterPanel.svelte";
 	import FulcrumLeafToolbar from "./FulcrumLeafToolbar.svelte";
+	import DashboardWeatherBadge from "./DashboardWeatherBadge.svelte";
 	import PeopleListPanel from "../orbit/svelte/PeopleListPanel.svelte";
 	import PersonProfile from "../orbit/svelte/PersonProfile.svelte";
 	import type {OrbitHost} from "../orbit/orbit/pluginHost";
-	import {
-		buildAreaFilterPanelGroups,
-		formatShowingAreaFilterSubtext,
-		isAreaFilterWideOpen,
-	} from "../fulcrum/utils/areaFocusFilter";
 
 	export let plugin: FulcrumHost;
 	export let orbitHost: OrbitHost;
@@ -106,23 +103,13 @@
 		setIcon(orgChartBtnEl, "git-branch");
 	}
 	$: void $indexRevision;
-	$: areaFilter = $areaFilterState;
 	$: kanbanView = (void sRev, plugin.settings.kanbanView);
 	$: sidebarShowsTaskList = mainMode === "calendar";
 	$: sidebarShowsHorizonSidebar = mainMode === "tasks";
 	$: sidebarShowsPeople = mainMode === "orbit";
 	$: sidebarShowsProjectFilter = mainMode === "kanban" || mainMode === "time";
 	$: sidebarProjectDraggable = mainMode === "kanban" && kanbanView === "projects";
-	$: dashboardAreaSubtext = (() => {
-		if (mainMode !== "dashboard" && mainMode !== "today") return "";
-		if (isAreaFilterWideOpen(areaFilter)) return "";
-		const groups = buildAreaFilterPanelGroups(
-			plugin.vaultIndex.getSnapshot().areas,
-			areaFilter,
-			plugin.settings,
-		);
-		return formatShowingAreaFilterSubtext(groups);
-	})();
+	const dashboardFriendlyDate = formatFriendlyLongDate();
 
 	function maxLeftColWidth(): number {
 		if (!pmEl) return 720;
@@ -374,7 +361,7 @@
 	></button>
 
 	<main
-		class="fulcrum-pm__main fulcrum-view-root"
+		class="fulcrum-pm__main fulcrum-view-root fulcrum-dashboard"
 		class:fulcrum-pm__main--kanban-fill={mainMode === "kanban"}
 		class:fulcrum-pm__main--project-fill={mainMode === "project" && !!projectPath}
 		class:fulcrum-pm__main--tasks-fill={mainMode === "tasks"}
@@ -387,13 +374,11 @@
 		{:else if mainMode === "dashboard"}
 			<div class="fulcrum-pm__panel">
 				<header class="fulcrum-pm__main-head">
-					<div class="fulcrum-pm__main-title-block">
-						<h1 class="fulcrum-pm__main-title">Dashboard</h1>
-						{#if dashboardAreaSubtext}
-							<p class="fulcrum-muted fulcrum-pm__main-subtext">{dashboardAreaSubtext}</p>
-						{/if}
+					<h1 class="fulcrum-pm__main-title">{dashboardFriendlyDate}</h1>
+					<div class="fulcrum-dashboard__actions">
+						<DashboardWeatherBadge {plugin} />
+						<FulcrumLeafToolbar {plugin} />
 					</div>
-					<FulcrumLeafToolbar {plugin} />
 				</header>
 				<DashboardMain {plugin} hoverParentLeaf={hoverParentLeaf} />
 			</div>

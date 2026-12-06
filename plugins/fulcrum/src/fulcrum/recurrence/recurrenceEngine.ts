@@ -88,11 +88,12 @@ export function computeNextOccurrences(
 	completeInstances: string[],
 	skippedInstances: string[],
 	count = 3,
+	todayIso?: string,
 ): string[] {
 	const rule = parseRRule(recurrence);
 	if (!rule) return [];
 
-	const today = formatLocalIsoDate(new Date());
+	const today = todayIso ?? formatLocalIsoDate(new Date());
 	const sched = isoDateOnly(scheduledDate) ?? today;
 	const result: string[] = [];
 

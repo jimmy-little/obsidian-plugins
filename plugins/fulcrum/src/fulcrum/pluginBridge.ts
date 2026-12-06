@@ -33,6 +33,19 @@ export interface FulcrumHost {
 	stopTimerInNote(notePath: string): Promise<void>;
 	refreshIndex(): Promise<void>;
 	appendProjectLogEntry(projectPath: string, text: string, themeId?: string): Promise<boolean>;
+	/** Rewrite the text of an existing inline log entry in the project note. */
+	updateProjectLogEntry(
+		projectPath: string,
+		entry: ProjectLogActivityEntry,
+		text: string,
+	): Promise<boolean>;
+	/** Remove an inline log entry (bullet + its inline fields) from the project note. */
+	deleteProjectLogEntry(projectPath: string, entry: ProjectLogActivityEntry): Promise<boolean>;
+	openEditLogEntryModal(
+		projectPath: string,
+		entry: ProjectLogActivityEntry,
+		onDone: () => void | Promise<void>,
+	): void;
 	/**
 	 * Quick-note Track Time: create a timer session note, start Active Timer,
 	 * append a linked Fulcrum log line. Does not open the session note.
@@ -141,7 +154,7 @@ export interface FulcrumHost {
 	/** Renders markdown into a host element (e.g. activity note preview). */
 	renderActivityBodyPreview(el: HTMLElement, sourcePath: string, markdown: string): Promise<void>;
 	/** Renders a single-line title with wikilinks as inline pills (no markdown block layout). */
-	renderActivityTitleInline(el: HTMLElement, sourcePath: string, title: string): void;
+	renderActivityTitleInline(el: HTMLElement, sourcePath: string, title: string): Promise<void>;
 	/** Create a people-folder note from a ghost wikilink and open it. */
 	createPersonNote(linkText: string, displayName: string): Promise<void>;
 	/** Open a person profile in Orbit (Project Manager) or split view. */

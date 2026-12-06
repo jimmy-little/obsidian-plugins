@@ -173,6 +173,11 @@ export function formatShortMonthDayFromMs(ms: number): string {
 	return formatShortMonthDay(`${y}-${mo}-${day}`) || `${y}-${mo}-${day}`;
 }
 
+/** Friendly header date, e.g. "Friday, December 4" (no year). */
+export function formatFriendlyLongDate(d: Date = new Date()): string {
+	return new Intl.DateTimeFormat("en-US", {weekday: "long", month: "long", day: "numeric"}).format(d);
+}
+
 export function formatTrackedMinutesShort(n: number): string {
 	if (n < 1) return "";
 	if (n < 60) return `${n}m`;

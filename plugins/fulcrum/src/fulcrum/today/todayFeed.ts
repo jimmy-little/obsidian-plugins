@@ -11,6 +11,7 @@ import {taskDisplayTitle} from "../utils/inlineTasks";
 import {parseDateTime} from "../utils/dateTimeParse";
 import {meetingEffectiveMinutes} from "../utils/meetingEffectiveMinutes";
 import type {JiraActivityItem} from "../jira/jiraTypes";
+import {jiraActivityFeedItem as jiraActivityFeedRow} from "../jira/jiraFeedItem";
 
 const MORNING_END = 12 * 60;
 const DEFAULT_DURATION = 30;
@@ -63,6 +64,10 @@ export type TodayFeedItem = {
 	issueTitle?: string;
 	/** Jira rows only: raw `JiraActivityItem.timestampIso`, for dismiss/restore snapshot comparisons. */
 	timestampIso?: string;
+	/** Jira issuetype name for per-type icons (Epic, Story, Bug, …). */
+	issueTypeName?: string;
+	/** Sidebar hierarchy indent (0 = epic/top-level). */
+	indentDepth?: number;
 };
 
 export type TodayFeedSection = {
@@ -212,21 +217,7 @@ export function todayTaskFeedItem(
 
 /** Jira ticket/comment → a timeline row, placed by the local time of `timestampIso`. */
 export function jiraActivityFeedItem(item: JiraActivityItem): TodayFeedItem {
-	const timing = parseDateTime(item.timestampIso);
-	const isComment = item.kind === "comment";
-	return {
-		key: item.key,
-		kind: isComment ? "jiraComment" : "jiraTicket",
-		title: `${item.issueKey} | ${item.issueTitle}`,
-		startMinutes: timing?.minutesFromMidnight ?? null,
-		durationMinutes: null,
-		subtitle: isComment && item.commentExcerpt ? item.commentExcerpt : undefined,
-		subtitleMultiline: isComment && Boolean(item.commentExcerpt),
-		externalUrl: item.url,
-		issueKey: item.issueKey,
-		issueTitle: item.issueTitle,
-		timestampIso: item.timestampIso,
-	};
+	return jiraActivityFeedRow(item);
 }
 
 function jiraActivityDateIso(item: JiraActivityItem): string | null {
