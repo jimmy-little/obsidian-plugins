@@ -57,6 +57,10 @@ export interface BridgeCalendarRow {
 	id: string;
 	title: string;
 	color?: string;
+	/** Account (EKSource) id; absent from older bridge builds. */
+	sourceId?: string;
+	/** Account name, e.g. "iCloud" or a Google address; absent from older bridge builds. */
+	sourceTitle?: string;
 }
 
 export interface BridgeCalendarEvent {
