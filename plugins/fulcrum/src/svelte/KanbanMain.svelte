@@ -3,14 +3,16 @@
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {KanbanDimension, KanbanSwimlaneDimension} from "../fulcrum/settingsDefaults";
 	import {isDoneStatus, isProjectDone, parseDoneStatusSet} from "../fulcrum/settingsDefaults";
-	import {areaFilterState, indexRevision, settingsRevision} from "../fulcrum/stores";
+	import {areaFilterState, indexRevision, settingsRevision, viewProjectFilterPaths} from "../fulcrum/stores";
 	import {
 		areaPathEnabled,
 		buildAreaLifeModeMap,
 		filterProjectsByAreaFocus,
+		includeUnassignedProjectsForAreaKanban,
 		resolveIndexedAreaLifeMode,
-		taskPassesAreaFilter,
 	} from "../fulcrum/utils/areaFocusFilter";
+	import {projectMatchesViewProjectFilter} from "../fulcrum/utils/viewProjectFilter";
+	import {collectHorizonTasks} from "../fulcrum/tasks/horizonTasks";
 	import {buildProjectSidebarCounts} from "../fulcrum/utils/projectSidebarCounts";
 	import {buildKanbanBoard, allColumnDefsForView} from "../fulcrum/kanban/buildBoard";
 	import {applyKanbanDrop, applyKanbanSidebarDrop} from "../fulcrum/kanban/applyDrop";
@@ -55,6 +57,7 @@
 	$: doneTask = (void sRev, parseDoneStatusSet(plugin.settings.taskDoneStatuses));
 	$: projectCounts = buildProjectSidebarCounts(snapshot, doneTask);
 	$: areaFilter = $areaFilterState;
+	$: selectedProjectPaths = $viewProjectFilterPaths;
 	$: lifeModeMap = buildAreaLifeModeMap(snapshot.areas, {
 		projects: snapshot.projects,
 		app: plugin.app,
@@ -62,23 +65,6 @@
 		areaTypeValue: plugin.settings.areaTypeValue,
 		settings: plugin.settings,
 	});
-	$: activeProjects = (void sRev, filterProjectsByAreaFocus(
-		snapshot.projects.filter((p) => !isProjectDone(p, plugin.settings)),
-		areaFilter,
-		lifeModeMap,
-	)).filter((p) => !filterProjectPath || p.file.path === filterProjectPath);
-	$: openTasks = snapshot.tasks
-		.filter((t) => taskPassesAreaFilter(t, snapshot, areaFilter, lifeModeMap))
-		.filter((t) => !filterProjectPath || t.projectFile?.path === filterProjectPath);
-
-	$: kanbanSnapshot = {
-		...snapshot,
-		areas: snapshot.areas.filter((a) => {
-			const lm = resolveIndexedAreaLifeMode(a, plugin.settings);
-			return areaPathEnabled(a.file.path, lm, areaFilter);
-		}),
-	};
-
 	$: kanbanView = (void sRev, plugin.settings.kanbanView);
 	$: effectiveKanbanView = filterProjectPath ? "tasks" : kanbanView;
 	$: columnBy = (void sRev,
@@ -89,6 +75,31 @@
 		filterProjectPath && plugin.settings.kanbanSwimlaneBy === "project"
 			? "none"
 			: plugin.settings.kanbanSwimlaneBy);
+	$: projectCandidates = (void sRev, snapshot.projects
+		.filter((p) => !isProjectDone(p, plugin.settings))
+		.filter((p) => !filterProjectPath || p.file.path === filterProjectPath)
+		.filter((p) => projectMatchesViewProjectFilter(p, selectedProjectPaths)));
+	$: activeProjects = includeUnassignedProjectsForAreaKanban(
+		filterProjectsByAreaFocus(projectCandidates, areaFilter, lifeModeMap),
+		(columnBy === "area" || swimlaneBy === "area") ? projectCandidates : [],
+	);
+	$: openTasks = collectHorizonTasks(
+		snapshot,
+		plugin.settings,
+		areaFilter,
+		lifeModeMap,
+		doneTask,
+		selectedProjectPaths,
+	).filter((t) => !filterProjectPath || t.projectFile?.path === filterProjectPath);
+
+	$: kanbanSnapshot = {
+		...snapshot,
+		areas: snapshot.areas.filter((a) => {
+			const lm = resolveIndexedAreaLifeMode(a, plugin.settings);
+			return areaPathEnabled(a.file.path, lm, areaFilter);
+		}),
+	};
+
 	$: kanbanBuildSettings = (void sRev, filterProjectPath
 		? {...plugin.settings, kanbanView: "tasks" as const, kanbanColumnBy: columnBy, kanbanSwimlaneBy: swimlaneBy}
 		: plugin.settings);

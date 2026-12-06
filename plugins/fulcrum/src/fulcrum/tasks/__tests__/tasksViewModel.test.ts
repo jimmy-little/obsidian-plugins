@@ -66,8 +66,20 @@ describe("buildWeekStripBlocks", () => {
 		expect(blocks[0]?.count).toBe(1);
 		expect(blocks[1]?.label).toBe("Today");
 		expect(blocks[1]?.count).toBe(1);
-		expect(blocks[blocks.length - 1]?.label).toBe("Future");
-		expect(blocks[blocks.length - 1]?.count).toBe(1);
+		const future = blocks.find((b) => b.isFuture);
+		expect(future?.label).toBe("Future");
+		expect(future?.count).toBe(1);
+		const none = blocks[blocks.length - 1];
+		expect(none?.isUnscheduled).toBe(true);
+		expect(none?.count).toBe(0);
+	});
+
+	it("counts unscheduled tasks in the None bucket", () => {
+		const today = "2026-06-29";
+		const blocks = buildWeekStripBlocks([task({title: "Backlog"})], today);
+		const none = blocks.find((b) => b.isUnscheduled);
+		expect(none?.count).toBe(1);
+		expect(none?.label).toBe("None");
 	});
 
 	it("ignores meetings (tasks only)", () => {
@@ -174,7 +186,17 @@ describe("buildDaySections with meetings", () => {
 		expect(hasMeeting).toBe(false);
 	});
 
-	it("pins overdue tasks onto today's section", () => {
+	it("expands day sections through the current week", () => {
+		const sections = buildDaySections(
+			[task({dueDate: "2026-07-02"})],
+			settings,
+			14,
+			today,
+		);
+		expect(sections.find((s) => s.key === "2026-07-02")?.defaultExpanded).toBe(true);
+	});
+
+	it("keeps overdue tasks only in Past due, not duplicated into Today", () => {
 		const sections = buildDaySections(
 			[
 				task({
@@ -196,8 +218,10 @@ describe("buildDaySections with meetings", () => {
 		const titles = todaySection?.items
 			.filter((i) => i.kind === "task")
 			.map((i) => (i.kind === "task" ? i.task.title : ""));
-		expect(titles).toEqual(["Overdue", "Today"]);
-		expect(sections.find((s) => s.key === "__past_due__")?.tasks.length).toBe(1);
+		expect(titles).toEqual(["Today"]);
+		expect(sections.find((s) => s.key === "__past_due__")?.tasks.map((t) => t.title)).toEqual([
+			"Overdue",
+		]);
 	});
 });
 
@@ -250,6 +274,20 @@ describe("filterOpenTasksForTasksView", () => {
 		});
 		expect(filtered.map((t) => t.title)).toEqual(["Note todo"]);
 	});
+
+	it("does not hide tasks by leftover project facet unchecks", () => {
+		const tasks = [
+			task({
+				title: "Core Library",
+				projectFile: {path: "40 Projects/Core Library Admin.md"} as IndexedTask["projectFile"],
+			}),
+		];
+		const filtered = filterOpenTasksForTasksView(tasks, {
+			...baseSettings,
+			taskSidebarFilterUncheckedProject: ["40 Projects/Core Library Admin.md"],
+		});
+		expect(filtered.map((t) => t.title)).toEqual(["Core Library"]);
+	});
 });
 
 describe("unscheduledSectionDefaultExpanded", () => {
@@ -257,26 +295,14 @@ describe("unscheduledSectionDefaultExpanded", () => {
 		taskSidebarFilterUncheckedSource: [],
 	} as unknown as FulcrumSettings;
 
-	it("expands when unscheduled includes inline tasks", () => {
-		expect(
-			unscheduledSectionDefaultExpanded(
-				[task({source: "inline", line: 2})],
-				settings,
-			),
-		).toBe(true);
-	});
-
-	it("stays collapsed for task notes only", () => {
-		expect(unscheduledSectionDefaultExpanded([task({})], settings)).toBe(false);
-	});
-
-	it("stays collapsed when inline is filtered out", () => {
+	it("expands unscheduled so undated task notes stay visible", () => {
+		expect(unscheduledSectionDefaultExpanded([task({})], settings)).toBe(true);
 		expect(
 			unscheduledSectionDefaultExpanded(
 				[task({source: "inline", line: 2})],
 				{...settings, taskSidebarFilterUncheckedSource: ["inline"]},
 			),
-		).toBe(false);
+		).toBe(true);
 	});
 });
 

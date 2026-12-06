@@ -16,6 +16,7 @@ import {meetingEffectiveMinutes} from "./meetingEffectiveMinutes";
 import {parseDateTime, localDateIsoFromDate as localDateIso} from "./dateTimeParse";
 import {resolveProjectAccentCss} from "./projectVisual";
 import {occurrenceScheduledIso} from "../tasks/horizonRecurringOccurrences";
+import {taskDisplayTitle} from "./inlineTasks";
 
 export {parseDateTime} from "./dateTimeParse";
 
@@ -58,6 +59,8 @@ export type CalendarEvent = {
 	occurrenceDateIso?: string;
 	/** System calendar event location (EventKit). */
 	location?: string;
+	/** EventKit calendar color (`#RRGGBB`) when the bridge provides one. */
+	calendarColor?: string;
 };
 
 const DEFAULT_DURATION_MINUTES = 30;
@@ -108,7 +111,7 @@ export function taskDueDateToCalendarEvent(
 		dateIso: due.dateIso,
 		startMinutes: due.minutesFromMidnight,
 		durationMinutes: isAllDay ? null : timedDurationForTask(t),
-		title: t.title,
+		title: taskDisplayTitle(t),
 		accentCss,
 		open,
 		task: t,
@@ -175,7 +178,7 @@ export function taskToCalendarEvent(
 			dateIso: actual.dateIso,
 			startMinutes: actual.startMinutes,
 			durationMinutes: actual.durationMinutes,
-			title: t.title,
+			title: taskDisplayTitle(t),
 			accentCss,
 			open,
 			task: t,
@@ -200,7 +203,7 @@ export function taskToCalendarEvent(
 			dateIso: sched.dateIso,
 			startMinutes: startM,
 			durationMinutes: duration,
-			title: t.title,
+			title: taskDisplayTitle(t),
 			accentCss,
 			open,
 			task: t,
@@ -213,7 +216,7 @@ export function taskToCalendarEvent(
 			dateIso: sched.dateIso,
 			startMinutes: sched.minutesFromMidnight,
 			durationMinutes: timedDurationForTask(t),
-			title: t.title,
+			title: taskDisplayTitle(t),
 			accentCss,
 			open,
 			task: t,
@@ -230,7 +233,7 @@ export function taskToCalendarEvent(
 			dateIso: parsed.dateIso,
 			startMinutes: parsed.minutesFromMidnight,
 			durationMinutes: isAllDay ? null : timedDurationForTask(t),
-			title: t.title,
+			title: taskDisplayTitle(t),
 			accentCss,
 			open,
 			task: t,

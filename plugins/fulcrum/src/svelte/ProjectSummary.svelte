@@ -1,6 +1,6 @@
 <script lang="ts">
 	import {TFile} from "obsidian";
-	import {Menu, setIcon} from "obsidian";
+	import {setIcon} from "obsidian";
 	import {onMount} from "svelte";
 
 	function bannerBtnIcon(el: HTMLElement, icon: string): { update: (next: string) => void } {
@@ -42,8 +42,13 @@
 	import ProjectPageSections from "./ProjectPageSections.svelte";
 	import PersonCard from "./PersonCard.svelte";
 	import QuickNoteSubmitButton from "./QuickNoteSubmitButton.svelte";
+	import type {QuickNoteSubmitAction} from "./QuickNoteSubmitButton.svelte";
 	import ProjectActiveTimers from "./ProjectActiveTimers.svelte";
 	import ProjectHeaderActiveTimers from "./ProjectHeaderActiveTimers.svelte";
+	import {showFulcrumProjectCardContextMenu} from "../fulcrum/projectCardContextMenu";
+	import {readProjectRemindersOpenLink} from "../conduit/mapping";
+	import {readProjectOmniFocusLink} from "../omnifocus/mapping";
+	import ProjectOmniFocusLinkPill from "./ProjectOmniFocusLinkPill.svelte";
 
 	type ProjectSummaryTab = "overview" | "board" | "timeline" | "calendar" | "files";
 	const PROJECT_TABS: {id: ProjectSummaryTab; label: string}[] = [
@@ -64,8 +69,22 @@
 
 	let rollup: ProjectRollup | null = null;
 	let rollupLoadId = 0;
+
+	function takeRollupLoadId(): number {
+		rollupLoadId += 1;
+		return rollupLoadId;
+	}
 	let rollupMissing = false;
 	let rollupLoadError = false;
+
+	// Clear immediately when switching projects (do not read `rollup` in the load
+	// block below — that would re-run on every assignment and infinite-loop).
+	$: {
+		void projectPath;
+		rollup = null;
+		rollupMissing = false;
+		rollupLoadError = false;
+	}
 
 	$: rev = $indexRevision;
 	$: {
@@ -77,9 +96,8 @@
 			rollupLoadError = false;
 		} else {
 			rollupMissing = false;
-			rollup = null;
 			rollupLoadError = false;
-			const id = ++rollupLoadId;
+			const id = takeRollupLoadId();
 			void plugin.vaultIndex
 				.getProjectRollup(projectPath, plugin.settings)
 				.then((r) => {
@@ -169,13 +187,27 @@
 		return null;
 	}
 
-	async function appendLog(themeId?: string): Promise<void> {
+	async function onQuickNoteSubmit(action: QuickNoteSubmitAction): Promise<void> {
 		if (logBusy) return;
 		logBusy = true;
 		try {
-			await plugin.appendProjectLogEntry(projectPath, logDraft, themeId);
-			logDraft = "";
-			await loadLogActivity();
+			if (action.kind === "trackTime") {
+				const ok = await plugin.startQuickNoteTimer(projectPath, logDraft);
+				if (ok) {
+					logDraft = "";
+					await loadLogActivity();
+				}
+				return;
+			}
+			const ok = await plugin.appendProjectLogEntry(
+				projectPath,
+				logDraft,
+				action.themeId,
+			);
+			if (ok) {
+				logDraft = "";
+				await loadLogActivity();
+			}
 		} finally {
 			logBusy = false;
 		}
@@ -184,19 +216,14 @@
 	function onQuickNoteKeydown(ev: KeyboardEvent): void {
 		if (ev.key !== "Enter" || ev.shiftKey) return;
 		ev.preventDefault();
-		void appendLog();
+		void onQuickNoteSubmit({kind: "note"});
 	}
 
-	async function captureSnapshot(): Promise<void> {
-		await plugin.archiveProjectSnapshot(projectPath);
-	}
-
-	function markReviewed(): void {
-		plugin.openMarkReviewedModal(projectPath, () => void loadLogActivity());
-	}
-
-	function openProjectProperties(): void {
-		plugin.openProjectNoteProperties(projectPath);
+	function openHeaderMenu(ev: MouseEvent): void {
+		if (!rollup) return;
+		showFulcrumProjectCardContextMenu(ev, plugin, rollup.project, hoverParentLeaf, {
+			onReviewComplete: () => void loadLogActivity(),
+		});
 	}
 
 	$: nextUpSeg = rollup
@@ -245,7 +272,12 @@
 				href: jiraHref(rollup.pageMeta.jira),
 			}
 		: null;
-	$: ticketUrl = jiraTicket?.href ?? null;
+	$: omniFocusLink = rollup
+		? (void rev, void sRev, readProjectOmniFocusLink(plugin.app, rollup.project, plugin.settings))
+		: null;
+	$: remindersOpenLink = rollup
+		? (void rev, void sRev, readProjectRemindersOpenLink(plugin.app, rollup.project, plugin.settings))
+		: null;
 
 	$: bannerMode = !rollup
 		? "plain"
@@ -289,23 +321,6 @@
 
 	$: statusKind = rollup ? statusPillKind(rollup.project.status) : "neutral";
 
-	function markProjectComplete(): void {
-		plugin.openMarkProjectCompleteModal(projectPath);
-	}
-
-	$: taskSourceMode = plugin.settings.taskSourceMode;
-	$: showNewInlineTaskBtn = taskSourceMode === "obsidianTasks" || taskSourceMode === "both";
-	$: showNewTaskNoteBtn = taskSourceMode === "taskNotes" || taskSourceMode === "both";
-	$: showNewNoteFromTemplateBtn = plugin.settings.projectNewNoteTemplatePath.trim().length > 0;
-
-	function startProjectTimer(): void {
-		if (!rollup) return;
-		void plugin.startTimerInNote(rollup.project.file.path, {
-			projectName: rollup.project.name,
-			noteTitle: rollup.project.name,
-		});
-	}
-
 	let activeTab: ProjectSummaryTab = "overview";
 
 	onMount(() => {
@@ -326,93 +341,6 @@
 		} catch {
 			/* ignore */
 		}
-	}
-
-	function openHeaderMenu(ev: MouseEvent): void {
-		if (!rollup) return;
-		const menu = new Menu();
-		menu.addItem((item) => {
-			item.setTitle("Open note");
-			item.setIcon("square-arrow-out-up-right");
-			item.onClick(() => openPath(rollup.project.file.path));
-		});
-		if (ticketUrl) {
-			const url = ticketUrl;
-			menu.addItem((item) => {
-				item.setTitle("External link");
-				item.setIcon("external-link");
-				item.onClick(() => window.open(url, "_blank", "noopener,noreferrer"));
-			});
-		}
-		menu.addItem((item) => {
-			item.setTitle("Capture snapshot");
-			item.setIcon("camera");
-			item.onClick(() => void captureSnapshot());
-		});
-		menu.addItem((item) => {
-			item.setTitle("Edit properties");
-			item.setIcon("file-json");
-			item.onClick(() => openProjectProperties());
-		});
-		if (plugin.conduitCanSync()) {
-			if (plugin.conduitIsProjectConnected(projectPath)) {
-				menu.addItem((item) => {
-					item.setTitle("Clear Reminders list");
-					item.setIcon("bell-off");
-					item.onClick(() => void plugin.conduitClearProjectReminderList(projectPath));
-				});
-			} else {
-				menu.addItem((item) => {
-					item.setTitle("Set Reminders list…");
-					item.setIcon("bell");
-					item.onClick(() => void plugin.conduitConnectProject(projectPath));
-				});
-			}
-		}
-		menu.addItem((item) => {
-			item.setTitle("Mark reviewed");
-			item.setIcon("glasses");
-			item.onClick(() => markReviewed());
-		});
-		menu.addItem((item) => {
-			item.setTitle("Add milestone");
-			item.setIcon("gem");
-			item.onClick(() => plugin.openAddMilestoneModal(projectPath));
-		});
-		menu.addItem((item) => {
-			item.setTitle("Mark project complete");
-			item.setIcon("folder-check");
-			item.onClick(() => markProjectComplete());
-		});
-		if (showNewNoteFromTemplateBtn) {
-			menu.addItem((item) => {
-				item.setTitle("New note from template");
-				item.setIcon("file-plus");
-				item.onClick(() =>
-					void plugin.createNewNoteFromTemplateForProject(projectPath, hoverParentLeaf),
-				);
-			});
-		}
-		if (showNewInlineTaskBtn) {
-			menu.addItem((item) => {
-				item.setTitle("New task");
-				item.setIcon("check");
-				item.onClick(() => plugin.openNewInlineTaskForProject(projectPath));
-			});
-		}
-		if (showNewTaskNoteBtn) {
-			menu.addItem((item) => {
-				item.setTitle("New task note");
-				item.setIcon("file-check");
-				item.onClick(() => plugin.openTaskNoteCreateForProject(projectPath));
-			});
-		}
-		menu.addItem((item) => {
-			item.setTitle("Start timer in project note");
-			item.setIcon("play");
-			item.onClick(() => startProjectTimer());
-		});
-		menu.showAtMouseEvent(ev);
 	}
 </script>
 
@@ -467,7 +395,7 @@
 						{#if rollup.project.areaName}
 							<div class="fulcrum-project-banner__area">{rollup.project.areaName}</div>
 						{/if}
-						{#if rollup.relatedProjects?.length > 0 || rollup.relatedProducts?.length > 0 || jiraTicket}
+						{#if rollup.relatedProjects?.length > 0 || rollup.relatedProducts?.length > 0 || jiraTicket || omniFocusLink || remindersOpenLink}
 							<div class="fulcrum-project-banner__related">
 								{#if rollup.relatedProjects?.length > 0}
 									<div class="fulcrum-project-banner__related-row">
@@ -488,7 +416,7 @@
 										{/each}
 									</div>
 								{/if}
-								{#if rollup.relatedProducts?.length > 0 || jiraTicket}
+								{#if rollup.relatedProducts?.length > 0 || jiraTicket || omniFocusLink || remindersOpenLink}
 									<div class="fulcrum-project-banner__related-row">
 										{#each rollup.relatedProducts as note (note.file.path)}
 											<button
@@ -531,6 +459,20 @@
 													<span class="fulcrum-project-related-pill__label">{jiraTicket.label}</span>
 												</span>
 											{/if}
+										{/if}
+										{#if omniFocusLink}
+											<ProjectOmniFocusLinkPill
+												href={omniFocusLink.href}
+												title={`Open in OmniFocus (${omniFocusLink.id})`}
+											/>
+										{/if}
+										{#if remindersOpenLink}
+											<ProjectOmniFocusLinkPill
+												href={remindersOpenLink.href}
+												label={remindersOpenLink.label}
+												title={remindersOpenLink.title}
+												icon="bell"
+											/>
 										{/if}
 									</div>
 								{/if}
@@ -683,7 +625,7 @@
 				<QuickNoteSubmitButton
 					disabled={logBusy}
 					themes={quickNoteThemes}
-					onSubmit={(themeId) => void appendLog(themeId)}
+					onSubmit={(action) => void onQuickNoteSubmit(action)}
 				/>
 			</div>
 		</section>

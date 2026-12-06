@@ -41,6 +41,7 @@ export function renderMetadataTab(ctx: SettingsContext): void {
 		textSetting(sub, "taskCompletedDateField", "Task completed date field");
 		textSetting(sub, "taskTrackedMinutesField", "Task tracked minutes field");
 		textSetting(sub, "taskTitleField", "Task title field");
+		textSetting(sub, "taskJiraField", "External link field (e.g. Jira)");
 		textSetting(sub, "taskNoteYamlStatusOpen", "Task note status when open (vault fallback)");
 		textSetting(sub, "taskNoteYamlStatusDone", "Task note status when done (vault fallback)");
 	});
@@ -134,6 +135,7 @@ export function renderMetadataTab(ctx: SettingsContext): void {
 	textSetting(ctx, "projectStatuses", "Project statuses (comma-separated)");
 	textSetting(ctx, "priorities", "Priorities (comma-separated)");
 	textSetting(ctx, "taskDoneStatuses", "Task done statuses (comma-separated)");
+	textSetting(ctx, "taskBlockedStatuses", "Task blocked statuses (comma-separated)");
 	textSetting(ctx, "projectActiveStatuses", "Project active statuses (comma-separated)");
 	textSetting(ctx, "projectDoneStatuses", "Project done / inactive statuses (comma-separated)");
 }

@@ -1,7 +1,11 @@
 import {Notice, Setting} from "obsidian";
 import {getTaskNotesHealth} from "../../fulcrum/taskNotesApi";
 import {displayConduitSettings} from "../../conduit/settingsTab";
+import {displayOmniFocusSettings} from "../../omnifocus/settingsTab";
 import {renderCalendarIntegrationSection} from "./calendarIntegration";
+import {clearJiraCache, testJiraConnection} from "../../fulcrum/jira/jiraClient";
+import {JIRA_SITE_BASE} from "../../fulcrum/jira/jiraFormat";
+import {bumpSettingsRevision} from "../../fulcrum/stores";
 import type {SettingsContext} from "../settingsContext";
 import {heading, metadataGroup, settingsLead, textSetting} from "../settingsHelpers";
 
@@ -53,7 +57,7 @@ export function renderIntegrationsTab(ctx: SettingsContext): void {
 
 	settingsLead(
 		containerEl,
-		"External services: TaskNotes HTTP API, macOS Calendar bridge, and Apple Reminders.",
+		"External services: TaskNotes HTTP API, macOS Calendar bridge, Apple Reminders, and OmniFocus.",
 	);
 
 	heading(containerEl, "TaskNotes HTTP API");
@@ -99,8 +103,53 @@ export function renderIntegrationsTab(ctx: SettingsContext): void {
 		}),
 	);
 
+	heading(containerEl, "Jira");
+	settingsLead(
+		containerEl,
+		`Read-only — Fulcrum never creates, edits, or comments on Jira issues. Site is fixed to ${JIRA_SITE_BASE}. ` +
+			`Open tickets assigned to this account are limited to the TAXONOMY project, plus UCP issues in the ` +
+			`Core Library component. Comments that @mention this account are included from any project on this site, ` +
+			`from the last 14 days. Jira Cloud authenticates with your ` +
+			`account email plus an API token (not a bearer PAT — that's the jira.disney.com / Data Center pattern). ` +
+			`Create a token at id.atlassian.com/manage-profile/security/api-tokens.`,
+	);
+	new Setting(containerEl).setName("Jira email").addText((tx) =>
+		tx
+			.setPlaceholder("you@disney.com")
+			.setValue(plugin.settings.jiraEmail)
+			.onChange(async (v) => {
+				plugin.settings.jiraEmail = v;
+				await plugin.saveSettings();
+				clearJiraCache();
+				bumpSettingsRevision();
+			}),
+	);
+	const jiraTokenRow = new Setting(containerEl).setName("Jira API token");
+	jiraTokenRow.addText((tx) => {
+		tx.inputEl.type = "password";
+		tx.setPlaceholder("API token").setValue(plugin.settings.jiraApiToken);
+		tx.onChange(async (v) => {
+			plugin.settings.jiraApiToken = v;
+			await plugin.saveSettings();
+			clearJiraCache();
+			bumpSettingsRevision();
+		});
+	});
+	jiraTokenRow.addButton((b) =>
+		b.setButtonText("Test connection").onClick(async () => {
+			b.setDisabled(true);
+			try {
+				const result = await testJiraConnection(plugin.settings.jiraEmail, plugin.settings.jiraApiToken);
+				new Notice(result.message);
+			} finally {
+				b.setDisabled(false);
+			}
+		}),
+	);
+
 	renderCalendarIntegrationSection(ctx, plugin, refresh);
 
 	displayConduitSettings(containerEl, plugin, refresh);
+	displayOmniFocusSettings(containerEl, plugin, refresh);
 	renderReferenceSection(containerEl);
 }

@@ -8,6 +8,7 @@ import {
 	DATE_BUCKET_LABELS,
 	dateBucketFor,
 } from "./dateBuckets";
+import {taskPrimaryDateIso} from "../tasks/tasksViewModel";
 import {
 	getKanbanColumnOrder,
 	getKanbanHiddenColumns,
@@ -67,9 +68,6 @@ function buildAreaColumnDefs(
 			out.push({id: a.file.path, label: a.name, area: a});
 		}
 	}
-	if (byAreaPath.has(UNASSIGNED_AREA)) {
-		out.push({id: UNASSIGNED_AREA, label: "Unassigned"});
-	}
 	for (const path of byAreaPath) {
 		if (path === UNASSIGNED_AREA || areas.some((a) => a.file.path === path)) continue;
 		const sampleProject = projects.find((p) =>
@@ -89,6 +87,9 @@ function buildAreaColumnDefs(
 			area: oa ? areas.find((a) => a.file.path === oa.path) : undefined,
 		});
 	}
+	// Always offer Unassigned so projects/tasks with no area stay visible for triage
+	// (and can be dragged onto an area column to write frontmatter).
+	out.push({id: UNASSIGNED_AREA, label: "Unassigned"});
 	return out;
 }
 
@@ -197,7 +198,7 @@ function laneIdForDimension(
 					? card.project.deadline
 					: card.project.nextReview;
 		} else {
-			iso = card.task.dueDate;
+			iso = taskPrimaryDateIso(card.task) ?? card.task.dueDate;
 		}
 		return dateBucketFor(iso, settings.calendarFirstDayOfWeek);
 	}

@@ -3,6 +3,7 @@
 	import {setIcon} from "obsidian";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {TasksViewItem} from "../fulcrum/tasks/tasksViewModel";
+	import {taskDisplayTitle} from "../fulcrum/utils/inlineTasks";
 	import {formatMinutesLabel} from "../fulcrum/tasks/tasksViewModel";
 	import {occurrenceIsPast} from "../fulcrum/utils/worldClocks";
 	import {meetingEffectiveMinutes} from "../fulcrum/utils/meetingEffectiveMinutes";
@@ -25,7 +26,7 @@
 
 	$: title =
 		item.kind === "task"
-			? item.task.title
+			? taskDisplayTitle(item.task)
 			: item.kind === "meeting"
 				? item.meeting.title?.trim() || item.meeting.file.basename.replace(/\.md$/i, "")
 				: item.kind === "note"

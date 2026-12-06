@@ -22,10 +22,13 @@ import {isUnderFolder} from "../fulcrum/utils/paths";
 import {
 	applyCompletedMemoryOverrides,
 	entryTimestampNow,
+	isRunningTimerEntry,
 	normalizeTimerEntries,
+	parseTimerTimestampMs,
 	readTimerEntriesFromFm,
 	resolveEntriesWriteKey,
 	sameEntryTimestamp,
+	shiftRunningTimerStart,
 } from "../fulcrum/utils/timerEntries";
 import {allPlannedReadKeys, allEntriesReadKeys} from "./settings";
 import type {
@@ -45,6 +48,15 @@ import type {
 } from "./types";
 import {FULCRUM_PLANNED_DRAG_MIME} from "./types";
 import {ActiveTimersPanel} from "./ActiveTimersPanel";
+import {
+	formatLongRunningNotice,
+	longRunningReminderKey,
+	shouldNotifyLongRunning,
+} from "./longRunningReminder";
+import {applyTaskStatusChange} from "../fulcrum/kanban/taskFieldUpdate";
+import {taskIsDone} from "../fulcrum/taskCardInteractions";
+import {normalizeStatusKey} from "../fulcrum/settingsDefaults";
+import {resolveInProgressStatus} from "../fulcrum/utils/taskStatusDisplay";
 import {openMarkdownInMainWorkspaceTab} from "../fulcrum/openBesideFulcrum";
 import {
 	applyFulcrumProjectAccent,
@@ -136,6 +148,8 @@ export class TimerModule {
 	cacheSaveTimeout: number | null = null; // Debounce cache saves
 	statusBarItem: HTMLElement | null = null; // Status bar element
 	statusBarUpdateInterval: number | null = null; // Interval for updating status bar
+	private longRunningReminderInterval: number | null = null;
+	private longRunningLastNotified = new Map<string, number>();
 	pendingSaves: Promise<void>[] = []; // Track pending save operations
 	/** Suppress metadata-cache reload while timer frontmatter (or related note YAML) is being written. */
 	private frontmatterReloadSuppressCounts = new Map<string, number>();
@@ -163,6 +177,7 @@ export class TimerModule {
 	dashboardActiveTimersPanel: ActiveTimersPanel | null = null;
 	projectActiveTimersPanel: ActiveTimersPanel | null = null;
 	projectActiveTimersPath: string | null = null;
+	todayActiveTimersPanel: ActiveTimersPanel | null = null;
 	floatingQuickStartPanel: TimerQuickStartView | null = null;
 
 	async loadTimerCache(): Promise<void> {
@@ -275,6 +290,27 @@ export class TimerModule {
 		this.projectActiveTimersPath = null;
 	}
 
+	async mountTodayActiveTimers(container: HTMLElement): Promise<void> {
+		if (!this.todayActiveTimersPanel) {
+			this.todayActiveTimersPanel = new ActiveTimersPanel(this);
+		}
+		await this.todayActiveTimersPanel.render(container, {
+			showHeader: false,
+			listLayout: "stack",
+		});
+	}
+
+	async refreshTodayActiveTimers(): Promise<void> {
+		await this.todayActiveTimersPanel?.refresh();
+	}
+
+	unmountTodayActiveTimers(): void {
+		this.todayActiveTimersPanel?.unmount();
+		if (this.todayActiveTimersPanel) {
+			this.todayActiveTimersPanel = null;
+		}
+	}
+
 	async mountFloatingTimersHud(root: HTMLElement): Promise<void> {
 		root.empty();
 		root.addClass("fulcrum-floating-timers");
@@ -309,6 +345,7 @@ export class TimerModule {
 		void this.floatingActiveTimersPanel?.refresh();
 		void this.dashboardActiveTimersPanel?.refresh();
 		void this.projectActiveTimersPanel?.refresh();
+		void this.todayActiveTimersPanel?.refresh();
 		this.host.bumpTimerRevision?.();
 		// Native widget bridge (tabled): this.host.scheduleWidgetBridgeSync?.();
 	}
@@ -411,9 +448,10 @@ export class TimerModule {
 	async onload() {
 		const pluginStartTime = Date.now();
 		await this.loadTimerCache();
-		// Warm the candidate index in the background so the first Active Timers
-		// render doesn't pay for a full vault scan.
-		void this.ensureTimerCandidateIndex();
+		const warmIndex = window.setTimeout(() => {
+			void this.ensureTimerCandidateIndex();
+		}, 3000);
+		this.register(() => window.clearTimeout(warmIndex));
 
 		console.log(`Fulcrum timer: Plugin loading... (${Date.now() - pluginStartTime}ms)`);
 
@@ -442,7 +480,9 @@ export class TimerModule {
 					return;
 				}
 				// Active editor notes update metadata on every keystroke — reload on save instead.
-				if (this.isFileOpenInMarkdownEditor(file.path)) return;
+				if (this.app.workspace.getActiveFile()?.path === file.path && this.isFileOpenInMarkdownEditor(file.path)) {
+					return;
+				}
 				this.scheduleTimerEntryReload(file.path);
 			}),
 		);
@@ -452,7 +492,9 @@ export class TimerModule {
 				if (!(file instanceof TFile) || file.extension !== 'md') return;
 				if (this.isFrontmatterReloadSuppressed(file.path)) return;
 				// Active editor notes save on every keystroke — reload on close/save via metadata instead.
-				if (this.isFileOpenInMarkdownEditor(file.path)) return;
+				if (this.app.workspace.getActiveFile()?.path === file.path && this.isFileOpenInMarkdownEditor(file.path)) {
+					return;
+				}
 				const fm = this.app.metadataCache.getFileCache(file)?.frontmatter as
 					| Record<string, unknown>
 					| undefined;
@@ -672,15 +714,6 @@ export class TimerModule {
 			}
 		});
 
-		// Add command to show entry grid view
-		this.addCommand({
-			id: 'fulcrum-timer-show-entry-grid',
-			name: 'Show entry grid',
-			callback: () => {
-				this.activateGridView();
-			}
-		});
-
 		// Add command to insert lapse button
 		this.addCommand({
 			id: 'insert-fulcrum-timer-button',
@@ -703,6 +736,9 @@ export class TimerModule {
 				this.updateStatusBar();
 			}, 1000);
 		}
+
+		this.syncLongRunningReminder();
+		this.register(() => this.stopLongRunningReminder());
 
 		const totalLoadTime = Date.now() - pluginStartTime;
 		console.log(`Fulcrum timer: Plugin loaded in ${totalLoadTime}ms`);
@@ -821,6 +857,28 @@ export class TimerModule {
 		});
 		this.refreshActivityPanel();
 		this.refreshTimerWidgetsForFile(notePath);
+		await this.maybeSetTaskInProgressOnTimerStart(notePath);
+	}
+
+	/** When a timer starts on a task note, move open tasks to the in-progress status. */
+	private async maybeSetTaskInProgressOnTimerStart(notePath: string): Promise<void> {
+		const settings = this.host.settings;
+		const inProgress = resolveInProgressStatus(settings);
+		if (!inProgress) return;
+
+		const task = this.host.vaultIndex
+			.getSnapshot()
+			.tasks.find((t) => t.source === "taskNote" && t.file.path === notePath);
+		if (!task || taskIsDone(task, settings)) return;
+		if (normalizeStatusKey(task.status ?? "") === normalizeStatusKey(inProgress)) return;
+
+		try {
+			await applyTaskStatusChange(this.app, task, settings, inProgress);
+			this.host.vaultIndex.patchIndexedTask(task, {status: inProgress, completedDate: undefined});
+			this.host.vaultIndex.scheduleRebuild();
+		} catch (e) {
+			console.error("Fulcrum: could not set in-progress on timer start", e);
+		}
 	}
 
 	/** Write running timer to note YAML without metadata-cache reload clobbering in-memory state. */
@@ -886,32 +944,21 @@ export class TimerModule {
 		}
 	}
 
-	private registerTimerWidgetRefresh(
-		filePath: string,
-		callback: () => void,
-		ctx: MarkdownPostProcessorContext,
-		containerEl: HTMLElement,
-	): void {
+	private registerTimerWidgetRefresh(filePath: string, callback: () => void): () => void {
 		let callbacks = this.timerWidgetRefreshCallbacks.get(filePath);
 		if (!callbacks) {
 			callbacks = new Set();
 			this.timerWidgetRefreshCallbacks.set(filePath, callbacks);
 		}
-		callbacks.add(callback);
+		const bucket = callbacks;
+		bucket.add(callback);
 		const registry = this.timerWidgetRefreshCallbacks;
-		ctx.addChild(
-			new (class extends MarkdownRenderChild {
-				constructor(el: HTMLElement) {
-					super(el);
-				}
-				onunload(): void {
-					callbacks!.delete(callback);
-					if (callbacks!.size === 0) {
-						registry.delete(filePath);
-					}
-				}
-			})(containerEl),
-		);
+		return () => {
+			bucket.delete(callback);
+			if (bucket.size === 0) {
+				registry.delete(filePath);
+			}
+		};
 	}
 
 	private refreshTimerWidgetsForFile(filePath: string): void {
@@ -1017,22 +1064,31 @@ export class TimerModule {
 			for (const active of activeInMemory) {
 				if (active.startTime == null) continue;
 				// Frontmatter never round-trips entry ids or millisecond precision, so
-				// match by id first, then by second-precision startTime.
-				const matchIdx = active.id
+				// match by id first, then by second-precision startTime, then the single
+				// running session on each side (±5 changes startTime and regenerates id).
+				let idx = active.id
 					? entries.findIndex((e) => e.id === active.id)
 					: -1;
-				const idx =
-					matchIdx >= 0
-						? matchIdx
-						: entries.findIndex((e) =>
-								sameEntryTimestamp(e.startTime, active.startTime),
-							);
+				if (idx < 0) {
+					idx = entries.findIndex(
+						(e) =>
+							e.endTime == null &&
+							sameEntryTimestamp(e.startTime, active.startTime),
+					);
+				}
+				if (idx < 0 && activeInMemory.length === 1) {
+					const runningFm = entries.filter((e) => e.endTime == null);
+					if (runningFm.length === 1) {
+						idx = entries.indexOf(runningFm[0]!);
+					}
+				}
 				if (idx >= 0) {
 					const fmEntry = entries[idx]!;
 					if (fmEntry.endTime == null) {
 						// In-memory running entry wins over metadata cache (± adjustments, cache lag).
 						entries[idx] = {
 							...fmEntry,
+							id: active.id || fmEntry.id,
 							startTime: active.startTime,
 							duration: active.duration,
 							isPaused: active.isPaused,
@@ -1776,7 +1832,30 @@ export class TimerModule {
 	}
 
 	async processTimerCodeBlock(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
-		const filePath = ctx.sourcePath;
+		const destroy = await this.mountNoteTimerWidget(el, ctx.sourcePath);
+		if (!el.isConnected) {
+			destroy();
+			return;
+		}
+		ctx.addChild(
+			new (class extends MarkdownRenderChild {
+				onunload(): void {
+					destroy();
+				}
+			})(el),
+		);
+	}
+
+	/**
+	 * Full timer widget (elapsed display, ± adjust, play/stop, label, and the
+	 * entries panel) for a note. Used by the code block and by page headers.
+	 * `embedded` drops the standalone card frame so it can sit in a header.
+	 */
+	async mountNoteTimerWidget(
+		el: HTMLElement,
+		filePath: string,
+		options?: {embedded?: boolean},
+	): Promise<() => void> {
 
 		// Load existing entries from frontmatter
 		await this.loadEntriesFromFrontmatter(filePath);
@@ -1792,8 +1871,11 @@ export class TimerModule {
 		let pageData = this.timeData.get(filePath)!;
 		const activeTimer = pageData.entries.find(e => e.startTime !== null && e.endTime === null);
 
-		// Build the container
-		const container = el.createDiv({ cls: 'fulcrum-timer-container' });
+		const container = el.createDiv({
+			cls: options?.embedded
+				? "fulcrum-timer-container fulcrum-timer-container--embedded"
+				: "fulcrum-timer-container",
+		});
 		
 		// Main layout wrapper with two columns
 		const mainLayout = container.createDiv({ cls: 'fulcrum-timer-main-layout' });
@@ -1928,32 +2010,22 @@ export class TimerModule {
 		}
 
 		// Adjust start time backward (<<)
-		adjustBackBtn.onclick = async () => {
-			const currentActiveTimer = pageData.entries.find(e => e.startTime !== null && e.endTime === null);
-			if (currentActiveTimer && currentActiveTimer.startTime) {
-				const adjustMinutes = this.settings.timeAdjustMinutes;
-				const adjustMs = adjustMinutes * 60 * 1000;
-				currentActiveTimer.startTime = currentActiveTimer.startTime - adjustMs;
-				// Update frontmatter
-				await this.updateFrontmatter(filePath);
+		const bindAdjustButton = (btn: HTMLButtonElement, offsetMinutes: number) => {
+			const stop = (ev: Event) => {
+				ev.preventDefault();
+				ev.stopPropagation();
+			};
+			btn.addEventListener("pointerdown", stop);
+			btn.addEventListener("mousedown", stop);
+			btn.onclick = async (ev) => {
+				stop(ev);
+				await this.adjustActiveTimerStart(filePath, offsetMinutes);
 				updateDisplays();
-				this.refreshActivityPanel();
-			}
+			};
 		};
-
-		// Adjust start time forward (>>)
-		adjustForwardBtn.onclick = async () => {
-			const currentActiveTimer = pageData.entries.find(e => e.startTime !== null && e.endTime === null);
-			if (currentActiveTimer && currentActiveTimer.startTime) {
-				const adjustMinutes = this.settings.timeAdjustMinutes;
-				const adjustMs = adjustMinutes * 60 * 1000;
-				currentActiveTimer.startTime = currentActiveTimer.startTime + adjustMs;
-				// Update frontmatter
-				await this.updateFrontmatter(filePath);
-				updateDisplays();
-				this.refreshActivityPanel();
-			}
-		};
+		const adjustMinutes = Math.max(1, Number(this.settings.timeAdjustMinutes) || 5);
+		bindAdjustButton(adjustBackBtn, -adjustMinutes);
+		bindAdjustButton(adjustForwardBtn, adjustMinutes);
 
 		// Collapsible panel for entries cards
 		const panel = container.createDiv({ cls: 'fulcrum-timer-panel' });
@@ -2189,18 +2261,14 @@ export class TimerModule {
 			}
 		};
 
-		this.registerTimerWidgetRefresh(filePath, syncWidgetFromPageData, ctx, el);
-
-		ctx.addChild(
-			new (class extends MarkdownRenderChild {
-				onunload(): void {
-					if (updateInterval != null) {
-						window.clearInterval(updateInterval);
-						updateInterval = null;
-					}
-				}
-			})(el),
-		);
+		const unregisterRefresh = this.registerTimerWidgetRefresh(filePath, syncWidgetFromPageData);
+		return () => {
+			unregisterRefresh();
+			if (updateInterval != null) {
+				window.clearInterval(updateInterval);
+				updateInterval = null;
+			}
+		};
 	}
 
 
@@ -3512,8 +3580,9 @@ export class TimerModule {
 
 	/** Elapsed ms for a running entry (respects pause and start-time adjustments). */
 	getActiveEntryElapsedMs(entry: TimeEntry): number {
-		if (!entry.startTime) return entry.duration;
-		return entry.duration + (entry.isPaused ? 0 : Date.now() - entry.startTime);
+		const start = parseTimerTimestampMs(entry.startTime);
+		if (start == null) return entry.duration;
+		return entry.duration + (entry.isPaused ? 0 : Date.now() - start);
 	}
 
 	formatTimeForButton(milliseconds: number): string {
@@ -3752,12 +3821,47 @@ export class TimerModule {
 		};
 		pageData.entries.push(entry);
 		await this.runWithFrontmatterReloadSuppressed(file.path, async () => {
+			if (project.trim()) {
+				await this.mergeProjectIntoFrontmatter(file.path, project);
+			}
 			await this.updateFrontmatter(file.path);
 			await this.addDefaultTagToNote(file.path);
 			await this.ensureFulcrumTimerCodeBlockInNote(file.path);
 		});
 		this.refreshActivityPanel();
 		this.updateStatusBar();
+	}
+
+	/**
+	 * Quick-note Track Time: create a session note, start a running timer, do not open the note.
+	 * Reuses the Quick Start path/template; entry label is always the typed title.
+	 */
+	async createAndStartQuickNoteTimer(params: {
+		projectName: string;
+		projectForFrontmatter: string;
+		title: string;
+	}): Promise<TFile> {
+		const now = new Date();
+		const title = params.title.trim();
+		const projectName = params.projectName.trim() || title;
+		const projectFm = params.projectForFrontmatter.trim() || projectName;
+		const body = await this.readAndApplyDefaultTimerTemplate({
+			project: projectFm,
+			title,
+			date: now,
+		});
+		const rel = this.buildTimerNoteRelativePath(now, {project: projectName, title});
+		const file = await this.createTimerNoteFromContent(rel, body);
+		const usesBlankMinimalNote = !this.settings.defaultTimerTemplate?.trim();
+		if (usesBlankMinimalNote) {
+			await this.seedRunningTimerAndSave(file, title, projectFm);
+		} else {
+			await this.startTimerInNote(file.path, {
+				projectName: projectFm,
+				noteTitle: title,
+			});
+		}
+		return file;
 	}
 
 	async createQuickStartFromProject(project: string, projectSourcePath: string | null): Promise<void> {
@@ -4049,12 +4153,17 @@ export class TimerModule {
 	}
 
 	async updateFrontmatter(filePath: string) {
-		return this.runWithFrontmatterReloadSuppressed(filePath, async () => {
-			const file = this.app.vault.getAbstractFileByPath(filePath);
-			if (!file || !(file instanceof TFile)) return;
+		const dataPath = this.resolveTimeDataPath(filePath) ?? filePath;
+		const file =
+			this.app.vault.getAbstractFileByPath(filePath) ??
+			this.app.vault.getAbstractFileByPath(dataPath);
+		if (!file || !(file instanceof TFile)) return;
 
-			const pageData = this.timeData.get(filePath);
+		return this.runWithFrontmatterReloadSuppressed(file.path, async () => {
+			const pageData = this.timeData.get(dataPath) ?? this.timeData.get(file.path);
 			if (!pageData) return;
+
+			for (const entry of pageData.entries) this.coerceEntryTimestamps(entry);
 
 			const content = await this.app.vault.read(file);
 		
@@ -4087,10 +4196,11 @@ export class TimerModule {
 		const formattedStartTime = this.formatTimestampForFrontmatter(startTime);
 		const formattedEndTime = this.formatTimestampForFrontmatter(endTime);
 		if (formattedStartTime) {
-			lapseFrontmatter += `${startTimeKey}: ${formattedStartTime}\n`;
+			// Quote so Obsidian keeps these as strings instead of YAML Date objects.
+			lapseFrontmatter += `${startTimeKey}: "${formattedStartTime}"\n`;
 		}
 		if (formattedEndTime) {
-			lapseFrontmatter += `${endTimeKey}: ${formattedEndTime}\n`;
+			lapseFrontmatter += `${endTimeKey}: "${formattedEndTime}"\n`;
 		}
 		
 		// TaskNotes-compatible timeEntries (description, startTime, endTime)
@@ -4099,13 +4209,13 @@ export class TimerModule {
 			for (const entry of pageData.entries) {
 				const escapedLabel = entry.label.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 				lapseFrontmatter += `  - description: "${escapedLabel}"\n`;
-				const start = this.formatTimestampForFrontmatter(entry.startTime);
-				const end = this.formatTimestampForFrontmatter(entry.endTime);
+				const start = this.formatTimestampForFrontmatter(parseTimerTimestampMs(entry.startTime));
+				const end = this.formatTimestampForFrontmatter(parseTimerTimestampMs(entry.endTime));
 				if (start) {
-					lapseFrontmatter += `    startTime: ${start}\n`;
+					lapseFrontmatter += `    startTime: "${start}"\n`;
 				}
 				if (end) {
-					lapseFrontmatter += `    endTime: ${end}\n`;
+					lapseFrontmatter += `    endTime: "${end}"\n`;
 				}
 				if (entry.tags?.length) {
 					lapseFrontmatter += `    tags: [${entry.tags.map((t: string) => `"${t}"`).join(", ")}]\n`;
@@ -4194,7 +4304,7 @@ export class TimerModule {
 	}
 
 	async activateGridView(): Promise<void> {
-		await this.host.openTimeTracked("entryGrid");
+		await this.host.openTimeTracked("sessions");
 	}
 
 	async getActiveTimers(): Promise<Array<{ filePath: string; entry: TimeEntry }>> {
@@ -4205,7 +4315,7 @@ export class TimerModule {
 		// re-normalize on this read — see loadEntriesFromFrontmatter / mutation sites).
 		this.timeData.forEach((pageData, filePath) => {
 			for (const entry of pageData.entries) {
-				if (entry.startTime && !entry.endTime) {
+				if (isRunningTimerEntry(entry)) {
 					activeTimers.push({filePath, entry});
 				}
 			}
@@ -4230,7 +4340,7 @@ export class TimerModule {
 			const pageData = this.timeData.get(filePath);
 			if (!pageData) continue;
 			pageData.entries.forEach((entry) => {
-				if (entry.startTime && !entry.endTime) {
+				if (isRunningTimerEntry(entry)) {
 					activeTimers.push({filePath, entry});
 				}
 			});
@@ -4263,7 +4373,7 @@ export class TimerModule {
 					this.timerFrontmatterCandidates.add(file.path);
 				}
 				scanned += 1;
-				if (scanned % 200 === 0) {
+				if (scanned % 32 === 0) {
 					await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
 				}
 			}
@@ -4326,12 +4436,75 @@ export class TimerModule {
 		return rows;
 	}
 
+	/** Resolve the `timeData` map key for a note path (handles normalizePath drift). */
+	private resolveTimeDataPath(filePath: string): string | undefined {
+		if (this.timeData.has(filePath)) return filePath;
+		const normalized = normalizePath(filePath);
+		if (this.timeData.has(normalized)) return normalized;
+		for (const key of this.timeData.keys()) {
+			if (normalizePath(key) === normalized) return key;
+		}
+		return undefined;
+	}
+
+	private coerceEntryTimestamps(entry: TimeEntry): void {
+		const start = parseTimerTimestampMs(entry.startTime);
+		const end = parseTimerTimestampMs(entry.endTime);
+		entry.startTime = start;
+		entry.endTime = end;
+	}
+
 	/** Active timers from in-memory `timeData` only (normalized, one row per note). */
 	findActiveEntryForFile(filePath: string): TimeEntry | null {
+		const wanted = normalizePath(filePath);
 		for (const row of this.listActiveTimersInMemory()) {
-			if (row.filePath === filePath) return row.entry;
+			if (normalizePath(row.filePath) === wanted) return row.entry;
 		}
 		return null;
+	}
+
+	/**
+	 * Shift the active timer start time by `offsetMinutes` (-5 = started earlier / more elapsed).
+	 * Persists to the note frontmatter. Returns false when no active timer or guard rejects.
+	 */
+	async adjustActiveTimerStart(
+		filePath: string,
+		offsetMinutes: number,
+		entryId?: string,
+	): Promise<boolean> {
+		const minutes = Number(offsetMinutes);
+		if (!Number.isFinite(minutes) || minutes === 0) return false;
+
+		let dataPath = this.resolveTimeDataPath(filePath);
+		if (!dataPath) {
+			await this.loadEntriesFromFrontmatter(filePath);
+			dataPath = this.resolveTimeDataPath(filePath) ?? filePath;
+		}
+		let pageData = dataPath ? this.timeData.get(dataPath) : undefined;
+		if (!pageData) return false;
+
+		for (const entry of pageData.entries) this.coerceEntryTimestamps(entry);
+
+		const running = pageData.entries.filter(isRunningTimerEntry);
+		const active =
+			(entryId ? running.find((e) => e.id === entryId) : undefined) ??
+			running[0];
+		const startMs = active ? parseTimerTimestampMs(active.startTime) : null;
+		if (!active || startMs == null) return false;
+
+		const newStartTime = shiftRunningTimerStart(startMs, minutes);
+		if (newStartTime == null) {
+			if (minutes < 0) {
+				new Notice("Can't subtract more time than has elapsed.");
+			}
+			return false;
+		}
+
+		active.startTime = newStartTime;
+		await this.updateFrontmatter(dataPath);
+		this.refreshTimerWidgetsForFile(dataPath);
+		if (dataPath !== filePath) this.refreshTimerWidgetsForFile(filePath);
+		return true;
 	}
 
 	/**
@@ -4344,7 +4517,7 @@ export class TimerModule {
 		const rows: Array<{filePath: string; entry: TimeEntry}> = [];
 		this.timeData.forEach((pageData, filePath) => {
 			for (const entry of pageData.entries) {
-				if (entry.startTime && !entry.endTime) {
+				if (isRunningTimerEntry(entry)) {
 					rows.push({filePath, entry});
 				}
 			}
@@ -4440,6 +4613,61 @@ export class TimerModule {
 		return false;
 	}
 
+	syncLongRunningReminder(): void {
+		this.stopLongRunningReminder();
+		const minutes = Math.max(0, Number(this.settings.longRunningReminderMinutes) || 0);
+		if (minutes <= 0) return;
+		void this.tickLongRunningReminders();
+		this.longRunningReminderInterval = window.setInterval(() => {
+			void this.tickLongRunningReminders();
+		}, 60_000);
+	}
+
+	private stopLongRunningReminder(): void {
+		if (this.longRunningReminderInterval != null) {
+			window.clearInterval(this.longRunningReminderInterval);
+			this.longRunningReminderInterval = null;
+		}
+	}
+
+	private async tickLongRunningReminders(): Promise<void> {
+		const intervalMinutes = Math.max(0, Number(this.settings.longRunningReminderMinutes) || 0);
+		if (intervalMinutes <= 0) return;
+
+		const rows = await this.getActiveTimers();
+		const liveKeys = new Set<string>();
+		for (const {filePath, entry} of rows) {
+			const start = parseTimerTimestampMs(entry.startTime);
+			if (start == null) continue;
+			const key = longRunningReminderKey(filePath, start);
+			liveKeys.add(key);
+			const elapsed = this.getActiveEntryElapsedMs(entry);
+			const bucket = shouldNotifyLongRunning(
+				this.longRunningLastNotified.get(key),
+				elapsed,
+				intervalMinutes,
+			);
+			if (bucket == null) continue;
+			this.longRunningLastNotified.set(key, bucket);
+			const project = await this.resolveProjectLink(filePath);
+			const noteName = this.removeTimestampFromFileName(
+				filePath.split("/").pop()?.replace(/\.md$/i, "") ?? filePath,
+			);
+			const label = entry.label?.trim() || noteName;
+			new Notice(
+				formatLongRunningNotice({
+					label,
+					project: project?.displayName ?? null,
+					elapsed: this.formatTimeForTimerDisplay(elapsed),
+				}),
+				0,
+			);
+		}
+		for (const key of [...this.longRunningLastNotified.keys()]) {
+			if (!liveKeys.has(key)) this.longRunningLastNotified.delete(key);
+		}
+	}
+
 	async onunload() {
 
 		// Clean up status bar interval
@@ -4447,6 +4675,7 @@ export class TimerModule {
 			window.clearInterval(this.statusBarUpdateInterval);
 			this.statusBarUpdateInterval = null;
 		}
+		this.stopLongRunningReminder();
 
 		for (const id of this.timerEntryReloadHandles.values()) {
 			window.clearTimeout(id);

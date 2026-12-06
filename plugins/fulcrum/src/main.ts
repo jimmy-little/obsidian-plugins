@@ -51,6 +51,8 @@ import {
 	revealOrCreateActiveTimers,
 	revealOrCreateTasks,
 	revealOrCreateDashboard,
+	revealOrCreateToday,
+	revealOrCreateLanding,
 	revealOrCreateProjectManager,
 	revealOrCreateQuickStart,
 	revealOrCreateTimeTracked,
@@ -86,6 +88,7 @@ import {taskIsDone} from "./fulcrum/taskCardInteractions";
 import {toggleInlineTaskLine} from "./fulcrum/taskVaultToggle";
 import {bumpSettingsRevision, bumpTimerRevision} from "./fulcrum/stores";
 import {appendTimeBlockToDailyNote as appendTimeBlockLineToDailyNote} from "./fulcrum/utils/dailyPlannerEvents";
+import {appendQuickNoteToDailyNote as appendQuickNoteLineToDailyNote} from "./fulcrum/today/dailyQuickNote";
 import type {IndexedPlannerEvent, IndexedTask} from "./fulcrum/types";
 import {registerCompanionDocChrome} from "./fulcrum/companionDocChrome";
 import {registerTaskNoteChrome} from "./fulcrum/taskNoteChrome";
@@ -132,11 +135,17 @@ import {openConnectRemindersListModal, clearProjectReminderList} from "./conduit
 import {ConduitService} from "./conduit/conduitService";
 import {registerReminderQueryBlock} from "./conduit/reminderQueryBlock";
 import {readProjectListId} from "./conduit/mapping";
+import {RemindersSyncService} from "./conduit/syncService";
 import {
 	convertInlineTaskToReminder,
 	convertTaskNoteToReminder,
 } from "./conduit/convertToReminder";
 import type {RemindersBridge} from "./conduit/remindersBridge";
+import {registerOmniFocusCommands} from "./omnifocus/commands";
+import {openConnectOmniFocusProjectModal} from "./omnifocus/connectProjectModal";
+import {OmniFocusClient} from "./omnifocus/client";
+import {readProjectOmniId} from "./omnifocus/mapping";
+import {clearProjectOmniFocusLink, OmniFocusSyncService} from "./omnifocus/syncService";
 import type {OrbitHost} from "./orbit/orbit/pluginHost";
 import {
 	appendPersonQuickNote as appendPersonQuickNoteImpl,
@@ -155,14 +164,20 @@ import {
 	registerOrbitViews,
 	renderOrbitActivityPreview as renderOrbitActivityPreviewImpl,
 } from "./orbit/registerOrbit";
+import {openPersonRostrUpdate, RostrBridge} from "./orbit/orbit/rostrBridge";
 
 export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 	settings: FulcrumSettings = DEFAULT_SETTINGS;
 	vaultIndex!: VaultIndex;
 	timer!: TimerModule;
 	conduit: ConduitService | null = null;
+	remindersSync: RemindersSyncService | null = null;
+	omnifocus: OmniFocusSyncService | null = null;
 	conduitConvertNoticeShown = false;
 	orbitHost!: OrbitHost;
+	/** Shared secret for the local Rostr update listener. Persisted beside settings. */
+	rostrBridgeToken = "";
+	rostrBridge: import("./orbit/orbit/rostrBridge").RostrBridge | null = null;
 	/** Paths opened via Orbit "Open note" — skip auto profile routing until reopened. */
 	readonly personMarkdownPreferred = new Set<string>();
 	/** Reused markdown leaf for “open beside” from project / linked surfaces. */
@@ -173,6 +188,11 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 
 		await this.loadSettings();
 		initOrbitHost(this);
+		this.rostrBridge = new RostrBridge(this);
+		this.register(() => this.rostrBridge?.stop());
+		void this.rostrBridge.start().catch((err) => {
+			console.error("Fulcrum Rostr bridge failed to start", err);
+		});
 		this.vaultIndex = new VaultIndex(this.app, () => this.settings);
 		this.timer = new TimerModule(this);
 		const data = (await this.loadData()) as Record<string, unknown> | null;
@@ -237,14 +257,15 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		);
 
 		this.app.workspace.onLayoutReady(() => {
-			void this.vaultIndex.rebuild();
+			this.whenMetadataCacheReady(() => {
+				void (async () => {
+					await this.vaultIndex.rebuild();
+					void maybeShowConduitConvertNotice(this, data);
+					void this.restartConduit();
+					void this.restartOmniFocus();
+				})();
+			});
 		});
-
-		void this.vaultIndex.rebuild();
-		const deferredRebuild = window.setTimeout(() => {
-			void this.vaultIndex.rebuild();
-		}, 750);
-		this.register(() => window.clearTimeout(deferredRebuild));
 		this.register(() => {
 			this.fulcrumCompanionLeaf.current = null;
 		});
@@ -259,6 +280,8 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 					findActiveEntryForFile: (filePath) => this.timer.findActiveEntryForFile(filePath),
 					getActiveEntryElapsedMs: (entry) => this.timer.getActiveEntryElapsedMs(entry),
 					formatTimeAsHHMMSS: (ms) => this.timer.formatTimeAsHHMMSS(ms),
+					mountNoteTimerWidget: (el, filePath, options) =>
+						this.timer.mountNoteTimerWidget(el, filePath, options),
 				},
 				startTimerInOpenNote: (file, meta) =>
 					this.startTimerInNote(file.path, {
@@ -298,13 +321,27 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 
 		if (this.settings.showRibbonIcon) {
 			this.addRibbonIcon(FULCRUM_PLUGIN_ICON, "Fulcrum Project Manager", () => {
-				void this.openDashboard();
+				void this.openLanding();
 			});
 		}
 
 		this.addCommand({
 			id: "open-dashboard",
 			name: "Open Project Manager",
+			callback: () => {
+				void this.openLanding();
+			},
+		});
+		this.addCommand({
+			id: "open-today",
+			name: "Open Today",
+			callback: () => {
+				void this.openToday();
+			},
+		});
+		this.addCommand({
+			id: "open-dashboard-view",
+			name: "Open Dashboard",
 			callback: () => {
 				void this.openDashboard();
 			},
@@ -426,6 +463,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		registerConduitCommands(this);
 		registerConduitMigrationCommands(this);
 		registerReminderQueryBlock(this);
+		registerOmniFocusCommands(this);
 
 		this.registerObsidianProtocolHandler(this.manifest.id, (params) => {
 			this.handleFulcrumOpenUri(params);
@@ -436,26 +474,94 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 				new Notice("Orbit could not open that link.");
 			});
 		});
-
-		this.app.workspace.onLayoutReady(() => {
-			void maybeShowConduitConvertNotice(this, data);
-			void this.restartConduit();
-		});
 	}
 
 	onunload(): void {
+		this.rostrBridge?.stop();
 		this.vaultIndex.cancelScheduledRebuild();
 		this.conduit?.stop();
 		this.conduit = null;
+		this.remindersSync?.stop();
+		this.remindersSync = null;
+		this.omnifocus?.stop();
+		this.omnifocus = null;
 		void this.timer?.onunload();
+	}
+
+	async restartOmniFocus(): Promise<void> {
+		this.omnifocus?.stop();
+		this.omnifocus = null;
+		if (!OmniFocusSyncService.canRun(this.settings)) return;
+		this.omnifocus = new OmniFocusSyncService(this);
+		await this.omnifocus.start();
+	}
+
+	omnifocusCanSync(): boolean {
+		return OmniFocusSyncService.canRun(this.settings);
+	}
+
+	omnifocusIsProjectConnected(projectPath: string): boolean {
+		if (this.omnifocus?.isProjectLinked(projectPath)) return true;
+		const project = this.vaultIndex.resolveProjectByPath(projectPath);
+		if (!project) return false;
+		return !!readProjectOmniId(this.app, project, this.settings);
+	}
+
+	async omnifocusConnectProject(projectPath: string): Promise<void> {
+		if (!OmniFocusSyncService.canRun(this.settings)) {
+			new Notice("Enable OmniFocus sync in Fulcrum settings (macOS only).");
+			return;
+		}
+		const project = this.vaultIndex.resolveProjectByPath(projectPath);
+		if (!project) {
+			new Notice("Project not found.");
+			return;
+		}
+		try {
+			const client = OmniFocusClient.fromSettings(this.settings);
+			const projects = await client.projects();
+			openConnectOmniFocusProjectModal(this, project, client, projects);
+		} catch (e) {
+			const msg = e instanceof Error ? e.message : String(e);
+			new Notice(`Could not load OmniFocus projects: ${msg}`);
+		}
+	}
+
+	async omnifocusClearProject(projectPath: string): Promise<void> {
+		if (!OmniFocusSyncService.canRun(this.settings)) return;
+		try {
+			await clearProjectOmniFocusLink(this, projectPath);
+		} catch (e) {
+			const msg = e instanceof Error ? e.message : String(e);
+			new Notice(`Could not clear OmniFocus project: ${msg}`);
+		}
+	}
+
+	async omnifocusSyncNow(opts?: {projectPath?: string; projectOmniId?: string}): Promise<void> {
+		if (!OmniFocusSyncService.canRun(this.settings)) {
+			new Notice("Enable OmniFocus sync in Fulcrum settings (macOS only).");
+			return;
+		}
+		const svc = this.omnifocus ?? new OmniFocusSyncService(this);
+		this.omnifocus = svc;
+		await svc.tick({force: true, notify: true, ...opts});
+	}
+
+	async omnifocusRunDoctor(): Promise<void> {
+		const svc = this.omnifocus ?? new OmniFocusSyncService(this);
+		await svc.runDoctor();
 	}
 
 	async restartConduit(): Promise<void> {
 		this.conduit?.stop();
 		this.conduit = null;
+		this.remindersSync?.stop();
+		this.remindersSync = null;
 		if (!ConduitService.canRun(this.settings)) return;
 		this.conduit = new ConduitService(this);
 		await this.conduit.start();
+		this.remindersSync = new RemindersSyncService(this);
+		await this.remindersSync.start();
 	}
 
 	async notifyConduitProjectCompleted(_projectPath: string): Promise<void> {
@@ -486,7 +592,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 
 	async conduitConnectProject(projectPath: string): Promise<void> {
 		if (!ConduitService.canRun(this.settings)) {
-			new Notice("Enable the Reminders bridge in Fulcrum settings (macOS only).");
+			new Notice("Enable Reminders sync in Fulcrum settings (macOS only).");
 			return;
 		}
 		const project = this.vaultIndex.resolveProjectByPath(projectPath);
@@ -508,6 +614,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (!ConduitService.canRun(this.settings)) return;
 		try {
 			await clearProjectReminderList(this, projectPath);
+			this.remindersSync?.forgetLinkedList(projectPath);
 			const svc = this.conduit ?? new ConduitService(this);
 			await svc.refreshRemindersListCache();
 		} catch (e) {
@@ -518,7 +625,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 
 	async convertTaskToReminder(task: IndexedTask): Promise<void> {
 		if (!ConduitService.canRun(this.settings)) {
-			new Notice("Enable the Reminders bridge in Fulcrum settings (macOS only).");
+			new Notice("Enable Reminders sync in Fulcrum settings (macOS only).");
 			return;
 		}
 		const svc = this.conduit ?? new ConduitService(this);
@@ -529,6 +636,40 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		} else if (task.source === "taskNote") {
 			await convertTaskNoteToReminder(this, bridge, task, lists);
 		}
+	}
+
+	async remindersSyncNow(opts?: {projectPath?: string; listId?: string}): Promise<void> {
+		if (!RemindersSyncService.canRun(this.settings)) {
+			new Notice("Enable Reminders sync in Fulcrum settings (macOS only).");
+			return;
+		}
+		const svc = this.remindersSync ?? new RemindersSyncService(this);
+		this.remindersSync = svc;
+		await svc.tick({force: true, notify: true, ...opts});
+	}
+
+	private whenMetadataCacheReady(fn: () => void): void {
+		let done = false;
+		const run = (): void => {
+			if (done) return;
+			done = true;
+			fn();
+		};
+		const files = this.app.vault.getMarkdownFiles();
+		const sample = files.slice(0, 24);
+		const cached = sample.filter((f) => this.app.metadataCache.getFileCache(f)).length;
+		if (sample.length === 0 || cached >= Math.min(8, sample.length)) {
+			run();
+			return;
+		}
+		const fallback = window.setTimeout(run, 45_000);
+		this.register(() => window.clearTimeout(fallback));
+		const ref = this.app.metadataCache.on("resolved", () => {
+			window.clearTimeout(fallback);
+			this.app.metadataCache.offref(ref);
+			run();
+		});
+		this.registerEvent(ref);
 	}
 
 	private handleFulcrumOpenUri(params: ObsidianProtocolData): void {
@@ -578,7 +719,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			const seg = tail.split("/")[0] ?? "";
 			screen = seg.toLowerCase().replace(/-/g, "_");
 		}
-		if (!screen) screen = "dashboard";
+		if (!screen) screen = this.settings.landingPage === "dashboard" ? "dashboard" : "today";
 
 		const projectPath = String(params.projectPath ?? "").trim();
 		const focalDate = String(params.focalDate ?? params.date ?? "").trim();
@@ -586,8 +727,8 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		const timerTabByScreen: Record<string, TimeModeTab> = {
 			reports: "sessions",
 			sessions: "sessions",
-			grid: "entryGrid",
-			entry_grid: "entryGrid",
+			grid: "sessions",
+			entry_grid: "sessions",
 		};
 		if (screen === "activity" || screen === "sidebar") {
 			await this.openActiveTimers();
@@ -610,6 +751,9 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		switch (screen) {
 			case "dashboard":
 				await revealOrCreateDashboard(this.app, this.settings);
+				return;
+			case "today":
+				await revealOrCreateToday(this.app, this.settings);
 				return;
 			case "tasks":
 			case "areas":
@@ -704,6 +848,18 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			merged.dashboardActiveProjectsGroupBy !== "none"
 		) {
 			merged.dashboardActiveProjectsGroupBy = DEFAULT_SETTINGS.dashboardActiveProjectsGroupBy;
+		}
+		if (merged.landingPage !== "dashboard" && merged.landingPage !== "today") {
+			merged.landingPage = DEFAULT_SETTINGS.landingPage;
+		}
+		if (typeof merged.todayWorldClocks !== "string") {
+			merged.todayWorldClocks = DEFAULT_SETTINGS.todayWorldClocks;
+		}
+		if (typeof merged.todayWeatherLocation !== "string") {
+			merged.todayWeatherLocation = DEFAULT_SETTINGS.todayWeatherLocation;
+		}
+		if (merged.todayWeatherUnits !== "celsius" && merged.todayWeatherUnits !== "fahrenheit") {
+			merged.todayWeatherUnits = DEFAULT_SETTINGS.todayWeatherUnits;
 		}
 		if (
 			merged.projectSidebarSortBy !== "end" &&
@@ -806,11 +962,35 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (typeof merged.remindersBridgeToken !== "string") {
 			merged.remindersBridgeToken = DEFAULT_SETTINGS.remindersBridgeToken;
 		}
+		if (typeof merged.appleReminderIdField !== "string" || !merged.appleReminderIdField.trim()) {
+			merged.appleReminderIdField = DEFAULT_SETTINGS.appleReminderIdField;
+		}
+		if (
+			typeof merged.appleReminderSyncHashField !== "string" ||
+			!merged.appleReminderSyncHashField.trim()
+		) {
+			merged.appleReminderSyncHashField = DEFAULT_SETTINGS.appleReminderSyncHashField;
+		}
+		if (
+			typeof merged.appleReminderSyncedAtField !== "string" ||
+			!merged.appleReminderSyncedAtField.trim()
+		) {
+			merged.appleReminderSyncedAtField = DEFAULT_SETTINGS.appleReminderSyncedAtField;
+		}
+		if (typeof merged.remindersPollSeconds !== "number") {
+			merged.remindersPollSeconds = DEFAULT_SETTINGS.remindersPollSeconds;
+		}
+		if (typeof merged.remindersSyncInbox !== "boolean") {
+			merged.remindersSyncInbox = DEFAULT_SETTINGS.remindersSyncInbox;
+		}
 		if (typeof merged.taskNotesArchiveFolder !== "string") {
 			merged.taskNotesArchiveFolder = DEFAULT_SETTINGS.taskNotesArchiveFolder;
 		}
 		if (typeof merged.remindersQueryRefreshSeconds !== "number") {
 			merged.remindersQueryRefreshSeconds = DEFAULT_SETTINGS.remindersQueryRefreshSeconds;
+		}
+		if (merged.remindersOpenTarget !== "reminders" && merged.remindersOpenTarget !== "goodtask") {
+			merged.remindersOpenTarget = DEFAULT_SETTINGS.remindersOpenTarget;
 		}
 		if (typeof merged.remindersCalendarIds !== "string") {
 			merged.remindersCalendarIds = DEFAULT_SETTINGS.remindersCalendarIds;
@@ -823,6 +1003,33 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		}
 		if (typeof merged.forecastShowSystemCalendars !== "boolean") {
 			merged.forecastShowSystemCalendars = DEFAULT_SETTINGS.forecastShowSystemCalendars;
+		}
+		if (typeof merged.omnifocusEnabled !== "boolean") {
+			merged.omnifocusEnabled = DEFAULT_SETTINGS.omnifocusEnabled;
+		}
+		if (typeof merged.omnifocusBridgeUrl !== "string") {
+			merged.omnifocusBridgeUrl = DEFAULT_SETTINGS.omnifocusBridgeUrl;
+		}
+		if (typeof merged.omnifocusProjectIdField !== "string" || !merged.omnifocusProjectIdField.trim()) {
+			merged.omnifocusProjectIdField = DEFAULT_SETTINGS.omnifocusProjectIdField;
+		}
+		if (typeof merged.omnifocusTaskIdField !== "string" || !merged.omnifocusTaskIdField.trim()) {
+			merged.omnifocusTaskIdField = DEFAULT_SETTINGS.omnifocusTaskIdField;
+		}
+		if (typeof merged.omnifocusSyncedAtField !== "string" || !merged.omnifocusSyncedAtField.trim()) {
+			merged.omnifocusSyncedAtField = DEFAULT_SETTINGS.omnifocusSyncedAtField;
+		}
+		if (typeof merged.omnifocusSyncHashField !== "string" || !merged.omnifocusSyncHashField.trim()) {
+			merged.omnifocusSyncHashField = DEFAULT_SETTINGS.omnifocusSyncHashField;
+		}
+		if (typeof merged.omnifocusPollSeconds !== "number") {
+			merged.omnifocusPollSeconds = DEFAULT_SETTINGS.omnifocusPollSeconds;
+		}
+		if (typeof merged.omnifocusSyncInbox !== "boolean") {
+			merged.omnifocusSyncInbox = DEFAULT_SETTINGS.omnifocusSyncInbox;
+		}
+		if (merged.omnifocusEnabled && merged.conduitEnabled) {
+			merged.conduitEnabled = false;
 		}
 		if (typeof merged.worldClocks !== "string") {
 			merged.worldClocks = DEFAULT_SETTINGS.worldClocks;
@@ -877,6 +1084,11 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 
 		migrateTaskCardDisplaySettings(merged as FulcrumSettings & Record<string, unknown>);
 
+		const legacyProjectActive = "planning, active, on-hold";
+		if (merged.projectActiveStatuses?.trim() === legacyProjectActive) {
+			merged.projectActiveStatuses = DEFAULT_SETTINGS.projectActiveStatuses;
+		}
+
 		if (!Array.isArray(merged.quickNoteThemes) || merged.quickNoteThemes.length === 0) {
 			merged.quickNoteThemes = [...DEFAULT_SETTINGS.quickNoteThemes];
 		}
@@ -910,6 +1122,10 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		migrateOrbitSettings(merged as FulcrumSettings, loaded);
 		mergeStandaloneOrbitPluginData(this, merged as FulcrumSettings);
 
+		const tokenRaw = mergedRec.rostrBridgeToken;
+		this.rostrBridgeToken = typeof tokenRaw === "string" ? tokenRaw : "";
+		delete mergedRec.rostrBridgeToken;
+
 		this.settings = merged as FulcrumSettings;
 
 		const cacheInSettings = (loaded as Record<string, unknown>).timerEntryCache ??
@@ -930,11 +1146,15 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		);
 		if (
 			this.settings.timeModeTab !== "overview" &&
-			this.settings.timeModeTab !== "activity" &&
-			this.settings.timeModeTab !== "sessions" &&
-			this.settings.timeModeTab !== "entryGrid"
+			this.settings.timeModeTab !== "sessions"
 		) {
 			this.settings.timeModeTab = DEFAULT_SETTINGS.timeModeTab;
+		}
+		if ((this.settings.timeModeTab as string) === "activity") {
+			this.settings.timeModeTab = "overview";
+		}
+		if ((this.settings.timeModeTab as string) === "entryGrid") {
+			this.settings.timeModeTab = "overview";
 		}
 		if ((this.settings.timeModeTab as string) === "quickStart") {
 			this.settings.timeModeTab = "overview";
@@ -974,6 +1194,9 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (this.conduitConvertNoticeShown) {
 			payload[CONDUIT_CONVERT_NOTICE_KEY] = true;
 		}
+		if (this.rostrBridgeToken) {
+			payload.rostrBridgeToken = this.rostrBridgeToken;
+		}
 		try {
 			await this.saveData(payload);
 		} catch (e) {
@@ -991,9 +1214,13 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 	}
 
 	async openTimeTracked(tab: TimeModeTab = this.settings.timeModeTab): Promise<void> {
-		this.settings.timeModeTab = tab;
+		const normalized: TimeModeTab =
+			(tab as string) === "entryGrid" || (tab as string) === "quickStart"
+				? "overview"
+				: tab;
+		this.settings.timeModeTab = normalized;
 		await this.saveSettings();
-		await revealOrCreateTimeTracked(this.app, this.settings, tab);
+		await revealOrCreateTimeTracked(this.app, this.settings, normalized);
 	}
 
 	async openActiveTimers(): Promise<void> {
@@ -1070,6 +1297,28 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			this.fulcrumCompanionLeaf,
 			lineState,
 		);
+	}
+
+	async appendQuickNoteToDailyNote(dateIso: string, text: string): Promise<boolean> {
+		const trimmed = text.trim();
+		if (!trimmed) {
+			new Notice("Write something to add to the daily note.");
+			return false;
+		}
+		try {
+			const file = await appendQuickNoteLineToDailyNote(this.app, dateIso.slice(0, 10), trimmed);
+			if (!file) {
+				new Notice("Could not update the daily note. Configure Daily Notes or Periodic Notes.");
+				return false;
+			}
+			this.vaultIndex.scheduleRebuild();
+			new Notice(`Appended to ${file.basename}.`);
+			return true;
+		} catch (e) {
+			console.error(e);
+			new Notice("Could not write to the daily note.");
+			return false;
+		}
 	}
 
 	async appendTimeBlockToDailyNote(
@@ -1235,6 +1484,10 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		await capturePersonSnapshotImpl(this, personFile);
 	}
 
+	async updatePersonFromRostr(personFile: TFile): Promise<void> {
+		await openPersonRostrUpdate(this, personFile);
+	}
+
 	async renderOrbitActivityPreview(
 		el: HTMLElement,
 		sourcePath: string,
@@ -1257,6 +1510,14 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 
 	async openDashboard(): Promise<void> {
 		await revealOrCreateDashboard(this.app, this.settings);
+	}
+
+	async openToday(): Promise<void> {
+		await revealOrCreateToday(this.app, this.settings);
+	}
+
+	async openLanding(): Promise<void> {
+		await revealOrCreateLanding(this.app, this.settings);
 	}
 
 	async openReview(): Promise<void> {
@@ -1319,6 +1580,53 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		} catch (e) {
 			console.error(e);
 			new Notice("Could not write to the project note.");
+			return false;
+		}
+	}
+
+	async startQuickNoteTimer(projectPath: string, title: string): Promise<boolean> {
+		const trimmed = title.trim();
+		if (!trimmed) {
+			new Notice("Write something to add to the project note.");
+			return false;
+		}
+		const f = this.app.vault.getAbstractFileByPath(projectPath);
+		if (!(f instanceof TFile)) {
+			new Notice("Project file not found.");
+			return false;
+		}
+		const indexed = this.vaultIndex.resolveProjectByPath(projectPath);
+		const projectName =
+			indexed?.name?.trim() || f.basename.replace(/\.md$/i, "");
+		const projectLink = projectFileWikilink(this.app, f);
+		try {
+			const sessionFile = await this.timer.createAndStartQuickNoteTimer({
+				projectName,
+				projectForFrontmatter: projectLink,
+				title: trimmed,
+			});
+			const sessionLt =
+				this.app.metadataCache.fileToLinktext(sessionFile, f.path, false) ??
+				sessionFile.basename.replace(/\.md$/i, "");
+			const sessionWikilink = `[[${sessionLt}]]`;
+			const block = formatQuickNoteLogBlock({
+				text: `${trimmed} — ${sessionWikilink}`,
+				projectLink,
+				projectLinkField: this.settings.projectLinkField,
+				theme: {id: "track-time", label: "Track Time", emoji: "⏱️"},
+			});
+			await appendFulcrumProjectLog(
+				this.app,
+				f,
+				this.settings.projectLogSectionHeading,
+				block,
+			);
+			await this.vaultIndex.rebuild();
+			new Notice("Timer started.");
+			return true;
+		} catch (e) {
+			console.error(e);
+			new Notice("Could not start timer from quick note.");
 			return false;
 		}
 	}

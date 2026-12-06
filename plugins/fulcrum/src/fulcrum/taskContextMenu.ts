@@ -59,6 +59,14 @@ function createSubmenu(item: unknown): Menu {
 	return (item as {setSubmenu: () => Menu}).setSubmenu();
 }
 
+/** The task's external link field (e.g. a Jira ticket pulled in via "Create task note"), if set. */
+function taskExternalLinkHref(host: FulcrumHost, task: IndexedTask): string | null {
+	const raw = host.app.metadataCache.getFileCache(task.file)?.frontmatter?.[host.settings.taskJiraField];
+	if (typeof raw !== "string" || !raw.trim()) return null;
+	const t = raw.trim();
+	return /^https?:\/\//i.test(t) ? t : null;
+}
+
 function formatStatusLabel(statusId: string): string {
 	return statusId.trim();
 }
@@ -417,6 +425,16 @@ function addNoteActionsSubmenu(
 			row.setIcon("lucide-external-link");
 			row.onClick(() => openTaskNote(host.app, task, undefined, undefined, true));
 		});
+		const externalLink = taskExternalLinkHref(host, task);
+		if (externalLink) {
+			sub.addItem((row) => {
+				row.setTitle("External link");
+				row.setIcon("external-link");
+				row.onClick(() => {
+					window.open(externalLink, "_blank", "noopener,noreferrer");
+				});
+			});
+		}
 		if (task.source === "inline") {
 			sub.addItem((row) => {
 				row.setTitle("Open source note");
@@ -431,6 +449,21 @@ function addNoteActionsSubmenu(
 				});
 			});
 			if (Platform.isMacOS && host.conduitCanSync()) {
+				const linked = !!(task.projectFile && host.conduitIsProjectConnected(task.projectFile.path));
+				if (!linked) {
+					sub.addItem((row) => {
+						row.setTitle("Convert to Reminder");
+						row.setIcon("bell");
+						row.onClick(() => {
+							void host.convertTaskToReminder(task).catch(handleMenuError);
+						});
+					});
+				}
+			}
+		}
+		if (task.source === "taskNote" && Platform.isMacOS && host.conduitCanSync()) {
+			const linked = !!(task.projectFile && host.conduitIsProjectConnected(task.projectFile.path));
+			if (!linked) {
 				sub.addItem((row) => {
 					row.setTitle("Convert to Reminder");
 					row.setIcon("bell");
@@ -439,15 +472,6 @@ function addNoteActionsSubmenu(
 					});
 				});
 			}
-		}
-		if (task.source === "taskNote" && Platform.isMacOS && host.conduitCanSync()) {
-			sub.addItem((row) => {
-				row.setTitle("Convert to Reminder");
-				row.setIcon("bell");
-				row.onClick(() => {
-					void host.convertTaskToReminder(task).catch(handleMenuError);
-				});
-			});
 		}
 		showCopyPathMenuItem(sub, task);
 		showCopyObsidianLinkMenuItem(sub, host.app, host.settings, task);
@@ -459,7 +483,7 @@ function addNoteActionsSubmenu(
 					new MoveTaskNoteModal(host.app, (folder) => {
 						void (async () => {
 							const ok = await moveTaskNoteFile(host.app, task, folder);
-							if (ok) await host.refreshIndex();
+							if (ok) host.vaultIndex.scheduleRebuild();
 						})().catch(handleMenuError);
 					}).open();
 				});
@@ -471,7 +495,10 @@ function addNoteActionsSubmenu(
 					new MergeTaskNoteTargetModal(host.app, task.file.path, (targetPath) => {
 						void (async () => {
 							const ok = await mergeTaskNoteInto(host.app, task, targetPath);
-							if (ok) await host.refreshIndex();
+							if (ok) {
+								host.vaultIndex.removeIndexedTask(task);
+								host.vaultIndex.scheduleRebuild();
+							}
 						})().catch(handleMenuError);
 					}).open();
 				});
@@ -485,8 +512,9 @@ function addNoteActionsSubmenu(
 				void (async () => {
 					const ok = await promptDeleteIndexedTask(host.app, task);
 					if (!ok) return;
+					host.vaultIndex.removeIndexedTask(task);
 					await deleteIndexedTask(host.app, task);
-					await host.refreshIndex();
+					host.vaultIndex.scheduleRebuild();
 					new Notice("Task deleted.");
 				})().catch(handleMenuError);
 			});

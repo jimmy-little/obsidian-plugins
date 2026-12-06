@@ -37,6 +37,11 @@ export type CalendarTaskScheduleField = "due" | "scheduled" | "ask";
 
 export type TasksViewGroupBy = "day" | "project" | "tag";
 
+/** First glyph in Project Manager: Dashboard or the new Today view. */
+export type FulcrumLandingPage = "dashboard" | "today";
+
+export type TodayWeatherUnits = "fahrenheit" | "celsius";
+
 export type TasksViewColumnId =
 	| "title"
 	| "project"
@@ -83,6 +88,8 @@ export interface FulcrumSettings {
 	taskCompletedDateField: string;
 	taskTrackedMinutesField: string;
 	taskTitleField: string;
+	/** External link field on task notes (e.g. a Jira ticket imported one-way via "Create task note"). */
+	taskJiraField: string;
 	taskNoteYamlStatusOpen: string;
 	taskNoteYamlStatusDone: string;
 	/** TaskNotes-compatible extended fields (property key remapping). */
@@ -139,15 +146,43 @@ export interface FulcrumSettings {
 	taskNotesHttpApiBaseUrl: string;
 	taskNotesHttpApiToken: string;
 
+	/**
+	 * Jira Cloud credentials (Basic auth: email + API token — Cloud does not accept a bare Bearer
+	 * token). Site is fixed to https://deept.atlassian.net (see `jira/jiraFormat.ts`). Read-only:
+	 * tickets assigned to the account (TAXONOMY and UCP/Core Library) and comments @mentioning it on any project.
+	 */
+	jiraEmail: string;
+	jiraApiToken: string;
+	/**
+	 * Jira inbox rows the user has dismissed: `JiraActivityItem.key` → the item's `timestampIso`
+	 * snapshot at dismiss time. A row stays out of the list only while the live item's timestamp
+	 * still matches the snapshot — if the ticket is updated again (or re-mentions the user), it
+	 * returns to the inbox. The day timeline is unaffected and still shows the comment. Purely
+	 * local; nothing is ever written back to Jira.
+	 */
+	jiraDismissedItems: Record<string, string>;
+
 	taskTag: string;
 	taskStatuses: string;
 	projectStatuses: string;
 	priorities: string;
 	taskDoneStatuses: string;
+	/** Status values rendered with a "blocked" icon (circle-alert) on task cards / rows. */
+	taskBlockedStatuses: string;
 	projectActiveStatuses: string;
 	projectDoneStatuses: string;
 
 	openViewsIn: "main" | "sidebar";
+	/** Project Manager home glyph and ribbon: Dashboard or Today. */
+	landingPage: FulcrumLandingPage;
+	/**
+	 * Today view world clocks, one per line: `Label|IANA/Timezone`.
+	 * Example: `Paris|Europe/Paris`.
+	 */
+	todayWorldClocks: string;
+	/** Open-Meteo geocoding query (city, region). Empty hides weather. */
+	todayWeatherLocation: string;
+	todayWeatherUnits: TodayWeatherUnits;
 	/** Kanban view: projects or tasks board */
 	kanbanView: KanbanView;
 	kanbanColumnBy: KanbanDimension;
@@ -299,11 +334,18 @@ export interface FulcrumSettings {
 	conduitArchivedListPrefix: string;
 	/** Apply project frontmatter color to the matching Reminders list. */
 	conduitSyncListColors: boolean;
-	/** HTTP bridge URL (Fulcrum Bridge app). Empty = remctl only. */
+	/** HTTP bridge URL (Fulcrum Bridge app). */
 	remindersBridgeUrl: string;
 	remindersBridgeToken: string;
+	appleReminderIdField: string;
+	appleReminderSyncHashField: string;
+	appleReminderSyncedAtField: string;
+	remindersPollSeconds: number;
+	remindersSyncInbox: boolean;
 	taskNotesArchiveFolder: string;
 	remindersQueryRefreshSeconds: number;
+	/** Project header pill: open Apple Reminders or GoodTask for a linked list. */
+	remindersOpenTarget: "reminders" | "goodtask";
 	remindersCalendarIds: string;
 	/** Horizon + Calendar overlay: comma-separated macOS calendar IDs (unioned at fetch time). */
 	forecastCalendarIds: string;
@@ -317,6 +359,16 @@ export interface FulcrumSettings {
 	 */
 	worldClocks: string;
 
+	/** Two-way OmniFocus sync (mutually exclusive with Reminders task backend). */
+	omnifocusEnabled: boolean;
+	omnifocusBridgeUrl: string;
+	omnifocusProjectIdField: string;
+	omnifocusTaskIdField: string;
+	omnifocusSyncedAtField: string;
+	omnifocusSyncHashField: string;
+	omnifocusPollSeconds: number;
+	omnifocusSyncInbox: boolean;
+
 	/** Quick note themes for project page segmented submit (emoji, type, journal). */
 	quickNoteThemes: QuickNoteTheme[];
 }
@@ -326,16 +378,14 @@ export interface QuickNoteTheme {
 	id: string;
 	label: string;
 	emoji: string;
-	/** Value for inline `type::` (defaults to `${emoji} ${label}` when empty). */
-	type: string;
 	journal?: string;
 }
 
 export const DEFAULT_QUICK_NOTE_THEMES: QuickNoteTheme[] = [
-	{id: "communication", label: "Communication", emoji: "☎️", type: "☎️ Communication", journal: "Work"},
-	{id: "challenge", label: "Challenge", emoji: "🧗", type: "🧗 Challenge", journal: "Work"},
-	{id: "intention", label: "Intention", emoji: "🎯", type: "🎯 Intention", journal: "Work"},
-	{id: "big-win", label: "Big Win", emoji: "🏆", type: "🏆 Big Win", journal: "Work"},
+	{id: "communication", label: "Communication", emoji: "☎️", journal: "Work"},
+	{id: "challenge", label: "Challenge", emoji: "🧗", journal: "Work"},
+	{id: "intention", label: "Intention", emoji: "🎯", journal: "Work"},
+	{id: "big-win", label: "Big Win", emoji: "🏆", journal: "Work"},
 ];
 
 /** Root path for area notes (separate from projects when `areasFolder` is set). */
@@ -372,6 +422,7 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	taskCompletedDateField: "completedDate",
 	taskTrackedMinutesField: "totalTimeTracked",
 	taskTitleField: "title",
+	taskJiraField: "jira",
 	taskNoteYamlStatusOpen: "NONE",
 	taskNoteYamlStatusDone: "DONE",
 	taskRecurrenceField: "recurrence",
@@ -417,15 +468,24 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	taskNotesHttpApiBaseUrl: "http://localhost:8080",
 	taskNotesHttpApiToken: "",
 
+	jiraEmail: "",
+	jiraApiToken: "",
+	jiraDismissedItems: {},
+
 	taskTag: "task",
 	taskStatuses: "todo, in-progress, done, cancelled",
 	projectStatuses: "planning, active, on-hold, completed, archived",
 	priorities: "high, medium, low",
 	taskDoneStatuses: "done, completed",
-	projectActiveStatuses: "planning, active, on-hold",
-	projectDoneStatuses: "completed, archived",
+	taskBlockedStatuses: "blocked",
+	projectActiveStatuses: "intake, in progress, ongoing, simmering",
+	projectDoneStatuses: "completed, archived, done",
 
 	openViewsIn: "main",
+	landingPage: "today",
+	todayWorldClocks: "Washington|America/New_York\nParis|Europe/Paris\nPT|America/Los_Angeles",
+	todayWeatherLocation: "",
+	todayWeatherUnits: "fahrenheit",
 	kanbanView: "projects",
 	kanbanColumnBy: "status",
 	kanbanSwimlaneBy: "none",
@@ -513,7 +573,7 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	plannerHeading: "Day planner",
 	plannerDefaultDurationMinutes: 30,
 
-	/** macOS: Apple Reminders bridge (live views + convert). */
+	/** macOS: Apple Reminders two-way sync via Fulcrum Bridge (EventKit). */
 	conduitEnabled: false,
 	conduitRemctlPath: "",
 	conduitInboxListName: "Fulcrum Inbox",
@@ -523,16 +583,36 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	conduitSyncListColors: true,
 	remindersBridgeUrl: "http://127.0.0.1:9247",
 	remindersBridgeToken: "",
+	appleReminderIdField: "appleReminderId",
+	appleReminderSyncHashField: "appleReminderSyncHash",
+	appleReminderSyncedAtField: "appleReminderSyncedAt",
+	remindersPollSeconds: 30,
+	remindersSyncInbox: false,
 	taskNotesArchiveFolder: "35 Tasks/TaskNotes/Archive",
 	remindersQueryRefreshSeconds: 0,
+	remindersOpenTarget: "reminders",
 	remindersCalendarIds: "",
 	forecastCalendarIds: "",
 	forecastShowVaultMeetings: true,
 	forecastShowSystemCalendars: true,
 	worldClocks: "Washington|America/New_York,Paris|Europe/Paris,HOME|",
 
+	omnifocusEnabled: false,
+	omnifocusBridgeUrl: "http://127.0.0.1:9247",
+	omnifocusProjectIdField: "omnifocusProjectId",
+	omnifocusTaskIdField: "omnifocusTaskId",
+	omnifocusSyncedAtField: "omnifocusSyncedAt",
+	omnifocusSyncHashField: "omnifocusSyncHash",
+	omnifocusPollSeconds: 30,
+	omnifocusSyncInbox: false,
+
 	quickNoteThemes: [...DEFAULT_QUICK_NOTE_THEMES],
 };
+
+/** Calendar overlay can use the same local HTTP bridge as Reminders or OmniFocus. */
+export function fulcrumBridgeEnabled(s: Pick<FulcrumSettings, "conduitEnabled" | "omnifocusEnabled">): boolean {
+	return s.conduitEnabled || s.omnifocusEnabled;
+}
 
 export function parseList(s: string): string[] {
 	return s
@@ -554,9 +634,27 @@ export function isDoneStatus(status: string, doneSet: Set<string>): boolean {
 	return doneSet.has(normalizeStatusKey(status));
 }
 
+/** Case-insensitive "blocked" task statuses from settings CSV. */
+export function parseBlockedStatusSet(statusesCsv: string): Set<string> {
+	return parseDoneStatusSet(statusesCsv);
+}
+
 /** Case-insensitive done/inactive project statuses from settings CSV. */
 export function parseDoneProjectStatusSet(statusesCsv: string): Set<string> {
 	return parseDoneStatusSet(statusesCsv);
+}
+
+/** Case-insensitive active project statuses from settings CSV. */
+export function parseActiveProjectStatusSet(statusesCsv: string): Set<string> {
+	return parseDoneStatusSet(statusesCsv);
+}
+
+/** True when project status is in `projectActiveStatuses` (or not done when that list is empty). */
+export function isProjectActive(project: IndexedProject, settings: FulcrumSettings): boolean {
+	if (isProjectDone(project, settings)) return false;
+	const activeSet = parseActiveProjectStatusSet(settings.projectActiveStatuses);
+	if (activeSet.size === 0) return true;
+	return activeSet.has(normalizeStatusKey(project.status ?? ""));
 }
 
 /** True when project status is done or the note lives under `completedProjectsFolder`. */

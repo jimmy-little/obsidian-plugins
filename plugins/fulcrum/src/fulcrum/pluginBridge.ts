@@ -16,6 +16,8 @@ export interface FulcrumHost {
 	readonly orbitHost: OrbitHost;
 	openProjectSummary(path: string): Promise<void>;
 	openDashboard(): Promise<void>;
+	openToday(): Promise<void>;
+	openLanding(): Promise<void>;
 	openReview(): Promise<void>;
 	openTimeTracked(tab?: TimeModeTab): Promise<void>;
 	openActiveTimers(): Promise<void>;
@@ -31,6 +33,11 @@ export interface FulcrumHost {
 	stopTimerInNote(notePath: string): Promise<void>;
 	refreshIndex(): Promise<void>;
 	appendProjectLogEntry(projectPath: string, text: string, themeId?: string): Promise<boolean>;
+	/**
+	 * Quick-note Track Time: create a timer session note, start Active Timer,
+	 * append a linked Fulcrum log line. Does not open the session note.
+	 */
+	startQuickNoteTimer(projectPath: string, title: string): Promise<boolean>;
 	/** Opens modal: optional review note, updates review dates, appends Fulcrum log line. */
 	openMarkReviewedModal(
 		projectPath: string,
@@ -59,12 +66,20 @@ export interface FulcrumHost {
 	archiveProjectSnapshot(projectPath: string): Promise<void>;
 	/** Append `- [ ] title #tag [[project]]` to the project note (Obsidian Tasks / inline source). */
 	openNewInlineTaskForProject(projectPath: string): void;
+	openNewInlineTaskForProjectOnDate(
+		projectPath: string,
+		slot?: import("./calendar/calendarDropSlot").CalendarDropSlot,
+	): void;
 	/** Pick a project, then append an inline checkbox task to its note. */
 	promptNewInlineTaskForProject(): void;
 	/** TaskNotes “Create new task” with project pre-filled when the plugin exposes it. */
 	openTaskNoteCreateForProject(projectPath: string): void;
 	/** Create a TaskNotes-compatible task note (Fulcrum-native). */
 	openCreateTaskNoteForProject(projectPath: string): void;
+	openCreateTaskNoteForProjectOnDate(
+		projectPath: string,
+		slot?: import("./calendar/calendarDropSlot").CalendarDropSlot,
+	): void;
 	/** Pick a project, then open the create task note modal. */
 	promptCreateTaskNoteForProject(): void;
 	/** Project calendar cell “+”: pick a task to schedule or create a new one on that date. */
@@ -93,6 +108,8 @@ export interface FulcrumHost {
 	openLinkedNoteFromFulcrum(path: string, anchorLeaf?: WorkspaceLeaf): void;
 	openIndexedTask(task: IndexedTask, anchorLeaf?: WorkspaceLeaf): void;
 	openPlannerEvent(event: IndexedPlannerEvent, anchorLeaf?: WorkspaceLeaf): void;
+	/** Append a timestamped bullet to the daily note for `dateIso`. */
+	appendQuickNoteToDailyNote(dateIso: string, text: string): Promise<boolean>;
 	/** Append a new timed line under the daily-note planner heading for the given day. */
 	appendTimeBlockToDailyNote(dateIso: string, anchorLeaf?: WorkspaceLeaf): Promise<void>;
 	toggleIndexedTask(task: IndexedTask): Promise<void>;
@@ -103,7 +120,7 @@ export interface FulcrumHost {
 		targetEl: HTMLElement,
 		path: string,
 	): void;
-	/** Apple Reminders on macOS (live views + convert). */
+	/** Apple Reminders two-way sync on macOS. */
 	notifyConduitProjectCompleted(projectPath: string): Promise<void>;
 	conduitCanSync(): boolean;
 	getRemindersBridge(): Promise<import("../conduit/remindersBridge").RemindersBridge>;
@@ -112,6 +129,13 @@ export interface FulcrumHost {
 	conduitClearProjectReminderList(projectPath: string): Promise<void>;
 	conduitIsProjectConnected(projectPath: string): boolean;
 	convertTaskToReminder(task: import("./types").IndexedTask): Promise<void>;
+	omnifocusCanSync(): boolean;
+	omnifocusIsProjectConnected(projectPath: string): boolean;
+	omnifocusConnectProject(projectPath: string): Promise<void>;
+	omnifocusClearProject(projectPath: string): Promise<void>;
+	omnifocusSyncNow(opts?: {projectPath?: string; projectOmniId?: string}): Promise<void>;
+	omnifocusRunDoctor(): Promise<void>;
+	remindersSyncNow(opts?: {projectPath?: string; listId?: string}): Promise<void>;
 	/** Tabled: native widget bridge — see timer/WidgetBridge.ts */
 	// scheduleWidgetBridgeSync?(): void;
 	/** Renders markdown into a host element (e.g. activity note preview). */

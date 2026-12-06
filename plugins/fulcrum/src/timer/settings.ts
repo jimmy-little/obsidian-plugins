@@ -22,6 +22,8 @@ export interface TimerSettings {
 	defaultTagOnNote: string;
 	defaultTagOnTimeEntries: string;
 	timeAdjustMinutes: number;
+	/** Minutes between “still running” notices. 0 disables. */
+	longRunningReminderMinutes: number;
 	firstDayOfWeek: number;
 	excludedFolders: string[];
 	showStatusBar: boolean;
@@ -42,6 +44,8 @@ export interface TimerSettings {
 	calendarShowMeetings: boolean;
 	calendarShowLogged: boolean;
 	calendarShowPlanned: boolean;
+	/** Imported Bridge / system calendar events on the Fulcrum calendar. */
+	calendarShowEvents: boolean;
 	/** One-time import from lapse-tracker completed. */
 	lapseDataMigrated: boolean;
 }
@@ -66,6 +70,7 @@ export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
 	defaultTagOnNote: "#fulcrum-timer",
 	defaultTagOnTimeEntries: "",
 	timeAdjustMinutes: 5,
+	longRunningReminderMinutes: 60,
 	firstDayOfWeek: 0,
 	excludedFolders: [],
 	showStatusBar: true,
@@ -84,6 +89,7 @@ export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
 	calendarShowMeetings: true,
 	calendarShowLogged: true,
 	calendarShowPlanned: true,
+	calendarShowEvents: true,
 	lapseDataMigrated: false,
 };
 

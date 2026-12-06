@@ -19,7 +19,8 @@
 		openTaskProjectFromCard,
 		stopChipClick,
 	} from "../fulcrum/taskCardInteractions";
-	import {inlineTaskDisplayTitle} from "../fulcrum/utils/inlineTasks";
+	import {taskDisplayTitle} from "../fulcrum/utils/inlineTasks";
+	import {taskIsBlocked, taskIsInProgress} from "../fulcrum/utils/taskStatusDisplay";
 	import {settingsRevision, timerRevision, setCalendarTaskDragActive} from "../fulcrum/stores";
 	import {
 		FULCRUM_CALENDAR_TASK_MIME,
@@ -33,6 +34,20 @@
 			update(next: IndexedTask["source"]) {
 				node.empty();
 				setIcon(node, next === "inline" ? "list-todo" : "file-check");
+			},
+		};
+	}
+
+	/** Open = circle, In progress = circle-arrow-right, Blocked = circle-alert. Coloring unchanged. */
+	function bindStatusIcon(node: HTMLElement, iconName: string) {
+		setIcon(node, iconName);
+		return {
+			update(next: string) {
+				node.empty();
+				setIcon(node, next);
+			},
+			destroy() {
+				node.empty();
 			},
 		};
 	}
@@ -54,10 +69,12 @@
 	export let showInlineTimer = false;
 	export let compact = false;
 	export let enableDrag = false;
+	/** Page header: timer lives in the note chrome, not on this bar. */
+	export let pageHeader = false;
 
 	$: s = plugin.settings;
 	$: isInline = task.source === "inline";
-	$: displayTitle = isInline ? inlineTaskDisplayTitle(task.title) : task.title;
+	$: displayTitle = taskDisplayTitle(task);
 	$: rev = $settingsRevision;
 	$: due = dueChip(task.dueDate, done);
 	$: sched = scheduledChip(task.scheduledDate, done);
@@ -75,6 +92,8 @@
 	$: sourceKindTitle = isInline ? "Inline task" : "Task note";
 	$: void $timerRevision;
 	$: timerActive = taskCardTimerActive(plugin, task);
+	$: inProgress = !done && taskIsInProgress(task, s);
+	$: blocked = !done && !inProgress && taskIsBlocked(task, s);
 
 	$: rowClass = [
 		"fulcrum-task-card",
@@ -162,7 +181,7 @@
 
 <div
 	role="group"
-	aria-label={`Task: ${task.title}`}
+	aria-label={`Task: ${displayTitle}`}
 	class={rowClass}
 	data-source={task.source}
 	style={`--fulcrum-task-border: ${accentCss};`}
@@ -179,14 +198,34 @@
 			aria-label="Change status"
 			class="fulcrum-task-card__status-dot"
 			class:fulcrum-task-card__status-dot--done={done}
+			class:fulcrum-task-card__status-dot--in-progress={inProgress}
+			class:fulcrum-task-card__status-dot--blocked={blocked}
 			class:fulcrum-task-card__status-dot--readonly={!canToggle}
-			style={done ? undefined : `border-color: ${borderPri}`}
+			style={done || inProgress ? undefined : `color: ${borderPri}`}
 			title={canToggle ? "Change status" : "Open the note to edit (mobile)"}
 			on:click|stopPropagation={onStatusClick}
 			on:keydown|stopPropagation={onStatusKeydown}
 		>
 			{#if done}
 				<span class="fulcrum-task-card__check-icon" aria-hidden="true">✓</span>
+			{:else if inProgress}
+				<span
+					class="fulcrum-task-card__in-progress-icon"
+					use:bindStatusIcon={"circle-arrow-right"}
+					aria-hidden="true"
+				></span>
+			{:else if blocked}
+				<span
+					class="fulcrum-task-card__in-progress-icon"
+					use:bindStatusIcon={"circle-alert"}
+					aria-hidden="true"
+				></span>
+			{:else}
+				<span
+					class="fulcrum-task-card__in-progress-icon"
+					use:bindStatusIcon={"circle"}
+					aria-hidden="true"
+				></span>
 			{/if}
 		</div>
 		<div class="fulcrum-task-card__content">
@@ -210,14 +249,28 @@
 				<div class="fulcrum-task-card__metadata-chips">
 					<span
 						class="fulcrum-task-card__source-kind"
-						title={sourceKindTitle}
-						aria-label={sourceKindTitle}
+						title={inProgress ? "In progress" : blocked ? "Blocked" : sourceKindTitle}
+						aria-label={inProgress ? "In progress" : blocked ? "Blocked" : sourceKindTitle}
 					>
-						<span
-							class="fulcrum-task-card__source-kind-icon"
-							use:bindSourceKindIcon={task.source}
-							aria-hidden="true"
-						></span>
+						{#if inProgress}
+							<span
+								class="fulcrum-task-card__source-kind-icon"
+								use:bindStatusIcon={"circle-arrow-right"}
+								aria-hidden="true"
+							></span>
+						{:else if blocked}
+							<span
+								class="fulcrum-task-card__source-kind-icon"
+								use:bindStatusIcon={"circle-alert"}
+								aria-hidden="true"
+							></span>
+						{:else}
+							<span
+								class="fulcrum-task-card__source-kind-icon"
+								use:bindSourceKindIcon={task.source}
+								aria-hidden="true"
+							></span>
+						{/if}
 					</span>
 					{#if showDue}
 							<span
@@ -315,30 +368,35 @@
 								</span>
 							{/if}
 						{/if}
-					<span
-						role="button"
-						tabindex="0"
-						class="fulcrum-task-card__meta-chip fulcrum-task-card__start-timer"
-						class:fulcrum-task-card__start-timer--active={timerActive}
-						title={timerActive ? "Stop timer" : "Start timer"}
-						aria-label={timerActive ? "Stop timer" : "Start timer"}
-						on:click|stopPropagation={onTimerClick}
-						on:keydown|stopPropagation={onTimerKeydown}
-					>
+					{#if !pageHeader}
 						<span
-							class="fulcrum-task-card__start-timer-icon"
-							use:bindPlayStopIcon={timerActive}
-							aria-hidden="true"
-						></span>
-					</span>
+							role="button"
+							tabindex="0"
+							class="fulcrum-task-card__meta-chip fulcrum-task-card__start-timer"
+							class:fulcrum-task-card__start-timer--active={timerActive}
+							title={timerActive ? "Stop timer" : "Start timer"}
+							aria-label={timerActive ? "Stop timer" : "Start timer"}
+							on:click|stopPropagation={onTimerClick}
+							on:keydown|stopPropagation={onTimerKeydown}
+						>
+							<span
+								class="fulcrum-task-card__start-timer-icon"
+								use:bindPlayStopIcon={timerActive}
+								aria-hidden="true"
+							></span>
+						</span>
+					{/if}
 				</div>
 			</div>
 		</div>
+		{#if timerActive && !pageHeader}
+			<TaskCardTimerSlot
+				{plugin}
+				filePath={task.file.path}
+				showStop={showInlineTimer}
+				showAdjustControls={true}
+				placement="row"
+			/>
+		{/if}
 	</div>
-	<TaskCardTimerSlot
-		{plugin}
-		filePath={task.file.path}
-		showStop={showInlineTimer}
-		placement={showInlineTimer ? "row" : "footer"}
-	/>
 </div>
