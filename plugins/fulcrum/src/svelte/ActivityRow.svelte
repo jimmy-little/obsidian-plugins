@@ -14,6 +14,8 @@
 	export let plugin: FulcrumHost;
 	export let hoverParentLeaf: WorkspaceLeaf | undefined = undefined;
 	export let hoverPath: string | undefined = undefined;
+	/** Note path used to resolve links in the title when there is no hoverPath (e.g. log rows). */
+	export let sourcePath: string | undefined = undefined;
 	/** When true, do not trigger Obsidian page hover-preview on this row (e.g. Activity feeds with inline previews). */
 	export let suppressHoverPreview = false;
 	export let variant: "default" | "timeline" | "icon" = "default";
@@ -31,7 +33,10 @@
 	let previewHost: HTMLElement | undefined;
 	let previewRenderChain: Promise<void> = Promise.resolve();
 
+	$: titleSourcePath = hoverPath ?? sourcePath;
 	$: titleHasWikilinks = /\[\[[^\]]+\]\]/.test(title);
+	let titleRenderToken = 0;
+	let titleRenderChain: Promise<void> = Promise.resolve();
 
 	function onHover(ev: MouseEvent): void {
 		if (suppressHoverPreview || !hoverPath || !hoverParentLeaf) return;
@@ -81,11 +86,19 @@
 	}
 
 	$: if (titleHost) {
-		if (hoverPath && titleHasWikilinks) {
-			plugin.renderActivityTitleInline(titleHost, hoverPath, title);
+		const host = titleHost;
+		const t = title;
+		const path = titleSourcePath;
+		const token = ++titleRenderToken;
+		if (path) {
+			// Serialize renders and drop superseded ones so concurrent runs never append twice.
+			titleRenderChain = titleRenderChain.then(async () => {
+				if (token !== titleRenderToken || !host.isConnected) return;
+				await plugin.renderActivityTitleInline(host, path, t);
+			});
 		} else {
-			titleHost.textContent = title;
-			titleHost.classList.remove("markdown-preview-view");
+			host.textContent = t;
+			host.classList.remove("markdown-preview-view");
 		}
 	}
 
@@ -197,7 +210,7 @@
 	<div class="fulcrum-activity-row__body">
 		<div
 			class="fulcrum-activity-row__title"
-			class:fulcrum-activity-row__title--wikilinks={titleHasWikilinks && !!hoverPath}
+			class:fulcrum-activity-row__title--wikilinks={titleHasWikilinks && !!titleSourcePath}
 			bind:this={titleHost}
 		></div>
 		{#if chips.length > 0}

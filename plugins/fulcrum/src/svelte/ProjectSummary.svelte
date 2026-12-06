@@ -32,6 +32,7 @@
 	import type {ProjectLogActivityEntry} from "../fulcrum/projectNote";
 	import {loadActivityFeedPreviews} from "../fulcrum/loadActivityFeedPreviews";
 	import ActivityRow from "./ActivityRow.svelte";
+	import {wikilinkSuggest} from "../fulcrum/textareaWikilinkSuggest";
 	import NextUpMeetingCard from "./NextUpMeetingCard.svelte";
 	import TaskCard from "./TaskCard.svelte";
 	import TaskListPanel from "./TaskListPanel.svelte";
@@ -239,6 +240,8 @@
 				openPath,
 				openTask: (t) => plugin.openIndexedTask(t, hoverParentLeaf),
 				formatTracked: formatTrackedMinutesShort,
+				editLogEntry: (entry) =>
+					plugin.openEditLogEntryModal(projectPath, entry, () => loadLogActivity()),
 			})
 		: [];
 
@@ -619,6 +622,7 @@
 					rows="1"
 					placeholder="Add a quick note…"
 					bind:value={logDraft}
+					use:wikilinkSuggest={{app: plugin.app, sourcePath: projectPath}}
 					disabled={logBusy}
 					on:keydown={onQuickNoteKeydown}
 				/>
@@ -720,6 +724,7 @@
 								{plugin}
 								hoverParentLeaf={hoverParentLeaf}
 								hoverPath={row.hoverPath}
+								sourcePath={projectPath}
 								suppressHoverPreview={true}
 								accentColorCss={rollup.accentColorCss}
 								bodyPreview={row.hoverPath ? activityFeedPreviews[row.hoverPath] : undefined}

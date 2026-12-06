@@ -365,6 +365,8 @@ export function buildActivityRowModels(
 		openPath: (path: string) => void;
 		openTask: (t: IndexedTask) => void;
 		formatTracked: (n: number) => string;
+		/** When set, clicking an inline log row opens this (edit/delete) instead of the project note. */
+		editLogEntry?: (entry: ProjectLogActivityEntry) => void;
 	},
 ): ActivityRowModel[] {
 	const items: ActivityRowModel[] = [];
@@ -418,7 +420,8 @@ export function buildActivityRowModels(
 			sortMs: e.sortMs,
 			title: e.title,
 			chips: chipsForLog(e),
-			open: () => deps.openPath(deps.projectPath),
+			open: () =>
+				deps.editLogEntry ? deps.editLogEntry(e) : deps.openPath(deps.projectPath),
 			timelineEmoji: leadingTimelineEmojiFromNoteType(e.noteType),
 		});
 	}

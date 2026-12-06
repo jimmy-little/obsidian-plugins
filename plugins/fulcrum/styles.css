@@ -10759,6 +10759,55 @@ button.fulcrum-today__feed-body:focus-visible {
 
 
 
+/* Quick note `[[` completion popup */
+.fulcrum-wikilink-suggest {
+	z-index: calc(var(--layer-modal, 50) + 20);
+	max-width: 420px;
+	max-height: 260px;
+	overflow-y: auto;
+}
+
+.fulcrum-wikilink-suggest__item {
+	display: flex;
+	flex-direction: column;
+	gap: 0.1rem;
+}
+
+.fulcrum-wikilink-suggest__path {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+/* Inline-rendered markdown in Activity titles */
+.fulcrum-activity-title-inline.markdown-rendered {
+	display: inline;
+	background: transparent;
+	padding: 0;
+}
+
+.fulcrum-activity-title-inline code {
+	font-size: 0.9em;
+}
+
+/* Edit/delete inline project note modal */
+.fulcrum-edit-log-modal__input {
+	width: 100%;
+	box-sizing: border-box;
+	resize: vertical;
+	font-family: inherit;
+}
+
+.fulcrum-edit-log-modal__buttons {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-top: 0.75rem;
+}
+
+.fulcrum-edit-log-modal__spacer {
+	flex: 1 1 auto;
+}
+
 /*
  * Shared “suite people” UI — portrait cards + inline pills.
  * Used by Fulcrum (related people, companion chrome, markdown people links) and
