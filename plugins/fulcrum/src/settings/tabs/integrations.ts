@@ -1,7 +1,6 @@
 import {Notice, Setting} from "obsidian";
 import {getTaskNotesHealth} from "../../fulcrum/taskNotesApi";
 import {displayConduitSettings} from "../../conduit/settingsTab";
-import {displayOmniFocusSettings} from "../../omnifocus/settingsTab";
 import {renderCalendarIntegrationSection} from "./calendarIntegration";
 import {clearJiraCache, testJiraConnection} from "../../fulcrum/jira/jiraClient";
 import {JIRA_SITE_BASE} from "../../fulcrum/jira/jiraFormat";
@@ -57,7 +56,7 @@ export function renderIntegrationsTab(ctx: SettingsContext): void {
 
 	settingsLead(
 		containerEl,
-		"External services: TaskNotes HTTP API, macOS Calendar bridge, Apple Reminders, and OmniFocus.",
+		"External services: TaskNotes HTTP API, macOS Calendar bridge, and Apple Reminders.",
 	);
 
 	heading(containerEl, "TaskNotes HTTP API");
@@ -150,6 +149,5 @@ export function renderIntegrationsTab(ctx: SettingsContext): void {
 	renderCalendarIntegrationSection(ctx, plugin, refresh);
 
 	displayConduitSettings(containerEl, plugin, refresh);
-	displayOmniFocusSettings(containerEl, plugin, refresh);
 	renderReferenceSection(containerEl);
 }

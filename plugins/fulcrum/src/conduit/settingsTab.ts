@@ -23,20 +23,18 @@ export function displayConduitSettings(
 
 	settingsLead(
 		containerEl,
-		"Two-way mirror between Fulcrum tasks (task notes and inline checkboxes on linked projects) and Apple Reminders via Fulcrum Bridge (EventKit). Mutually exclusive with OmniFocus. Recurring vault tasks and recurring Reminders are skipped. Connect a project from its menu, then Sync now. iPhone captures land in the vault after iCloud reaches this Mac.",
+		"Two-way mirror between Fulcrum tasks (task notes and inline checkboxes on linked projects) and Apple Reminders via Fulcrum Bridge (EventKit). Recurring vault tasks and recurring Reminders are skipped. Connect a project from its menu, then Sync now. iPhone captures land in the vault after iCloud reaches this Mac.",
 	);
 
 	new Setting(containerEl)
 		.setName("Enable Reminders sync")
-		.setDesc("Requires Fulcrum Bridge with Reminders permission. Disables OmniFocus two-way sync.")
+		.setDesc("Requires Fulcrum Bridge with Reminders permission.")
 		.addToggle((tg) =>
 			tg.setValue(plugin.settings.conduitEnabled).onChange(async (v) => {
 				plugin.settings.conduitEnabled = v;
-				if (v) plugin.settings.omnifocusEnabled = false;
 				await plugin.saveSettings();
 				bumpSettingsRevision();
 				await plugin.restartConduit();
-				await plugin.restartOmniFocus();
 				refresh?.();
 			}),
 		);

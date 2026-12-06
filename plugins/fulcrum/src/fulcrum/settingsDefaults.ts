@@ -368,16 +368,6 @@ export interface FulcrumSettings {
 	 */
 	worldClocks: string;
 
-	/** Two-way OmniFocus sync (mutually exclusive with Reminders task backend). */
-	omnifocusEnabled: boolean;
-	omnifocusBridgeUrl: string;
-	omnifocusProjectIdField: string;
-	omnifocusTaskIdField: string;
-	omnifocusSyncedAtField: string;
-	omnifocusSyncHashField: string;
-	omnifocusPollSeconds: number;
-	omnifocusSyncInbox: boolean;
-
 	/** Quick note themes for project page segmented submit (emoji, type, journal). */
 	quickNoteThemes: QuickNoteTheme[];
 }
@@ -610,21 +600,12 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	forecastShowSystemCalendars: true,
 	worldClocks: "Washington|America/New_York,Paris|Europe/Paris,HOME|",
 
-	omnifocusEnabled: false,
-	omnifocusBridgeUrl: "http://127.0.0.1:9247",
-	omnifocusProjectIdField: "omnifocusProjectId",
-	omnifocusTaskIdField: "omnifocusTaskId",
-	omnifocusSyncedAtField: "omnifocusSyncedAt",
-	omnifocusSyncHashField: "omnifocusSyncHash",
-	omnifocusPollSeconds: 30,
-	omnifocusSyncInbox: false,
-
 	quickNoteThemes: [...DEFAULT_QUICK_NOTE_THEMES],
 };
 
-/** Calendar overlay can use the same local HTTP bridge as Reminders or OmniFocus. */
-export function fulcrumBridgeEnabled(s: Pick<FulcrumSettings, "conduitEnabled" | "omnifocusEnabled">): boolean {
-	return s.conduitEnabled || s.omnifocusEnabled;
+/** Calendar overlay uses the same local HTTP bridge as Reminders. */
+export function fulcrumBridgeEnabled(s: Pick<FulcrumSettings, "conduitEnabled">): boolean {
+	return s.conduitEnabled;
 }
 
 export function parseList(s: string): string[] {

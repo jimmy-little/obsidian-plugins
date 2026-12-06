@@ -147,11 +147,6 @@ import {
 	convertTaskNoteToReminder,
 } from "./conduit/convertToReminder";
 import type {RemindersBridge} from "./conduit/remindersBridge";
-import {registerOmniFocusCommands} from "./omnifocus/commands";
-import {openConnectOmniFocusProjectModal} from "./omnifocus/connectProjectModal";
-import {OmniFocusClient} from "./omnifocus/client";
-import {readProjectOmniId} from "./omnifocus/mapping";
-import {clearProjectOmniFocusLink, OmniFocusSyncService} from "./omnifocus/syncService";
 import type {OrbitHost} from "./orbit/orbit/pluginHost";
 import {
 	appendPersonQuickNote as appendPersonQuickNoteImpl,
@@ -178,7 +173,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 	timer!: TimerModule;
 	conduit: ConduitService | null = null;
 	remindersSync: RemindersSyncService | null = null;
-	omnifocus: OmniFocusSyncService | null = null;
 	conduitConvertNoticeShown = false;
 	orbitHost!: OrbitHost;
 	/** Shared secret for the local Rostr update listener. Persisted beside settings. */
@@ -269,7 +263,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 					await this.vaultIndex.rebuild();
 					void maybeShowConduitConvertNotice(this, data);
 					void this.restartConduit();
-					void this.restartOmniFocus();
 				})();
 			});
 		});
@@ -477,7 +470,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		registerConduitCommands(this);
 		registerConduitMigrationCommands(this);
 		registerReminderQueryBlock(this);
-		registerOmniFocusCommands(this);
 
 		this.registerObsidianProtocolHandler(this.manifest.id, (params) => {
 			this.handleFulcrumOpenUri(params);
@@ -497,73 +489,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		this.conduit = null;
 		this.remindersSync?.stop();
 		this.remindersSync = null;
-		this.omnifocus?.stop();
-		this.omnifocus = null;
 		void this.timer?.onunload();
-	}
-
-	async restartOmniFocus(): Promise<void> {
-		this.omnifocus?.stop();
-		this.omnifocus = null;
-		if (!OmniFocusSyncService.canRun(this.settings)) return;
-		this.omnifocus = new OmniFocusSyncService(this);
-		await this.omnifocus.start();
-	}
-
-	omnifocusCanSync(): boolean {
-		return OmniFocusSyncService.canRun(this.settings);
-	}
-
-	omnifocusIsProjectConnected(projectPath: string): boolean {
-		if (this.omnifocus?.isProjectLinked(projectPath)) return true;
-		const project = this.vaultIndex.resolveProjectByPath(projectPath);
-		if (!project) return false;
-		return !!readProjectOmniId(this.app, project, this.settings);
-	}
-
-	async omnifocusConnectProject(projectPath: string): Promise<void> {
-		if (!OmniFocusSyncService.canRun(this.settings)) {
-			new Notice("Enable OmniFocus sync in Fulcrum settings (macOS only).");
-			return;
-		}
-		const project = this.vaultIndex.resolveProjectByPath(projectPath);
-		if (!project) {
-			new Notice("Project not found.");
-			return;
-		}
-		try {
-			const client = OmniFocusClient.fromSettings(this.settings);
-			const projects = await client.projects();
-			openConnectOmniFocusProjectModal(this, project, client, projects);
-		} catch (e) {
-			const msg = e instanceof Error ? e.message : String(e);
-			new Notice(`Could not load OmniFocus projects: ${msg}`);
-		}
-	}
-
-	async omnifocusClearProject(projectPath: string): Promise<void> {
-		if (!OmniFocusSyncService.canRun(this.settings)) return;
-		try {
-			await clearProjectOmniFocusLink(this, projectPath);
-		} catch (e) {
-			const msg = e instanceof Error ? e.message : String(e);
-			new Notice(`Could not clear OmniFocus project: ${msg}`);
-		}
-	}
-
-	async omnifocusSyncNow(opts?: {projectPath?: string; projectOmniId?: string}): Promise<void> {
-		if (!OmniFocusSyncService.canRun(this.settings)) {
-			new Notice("Enable OmniFocus sync in Fulcrum settings (macOS only).");
-			return;
-		}
-		const svc = this.omnifocus ?? new OmniFocusSyncService(this);
-		this.omnifocus = svc;
-		await svc.tick({force: true, notify: true, ...opts});
-	}
-
-	async omnifocusRunDoctor(): Promise<void> {
-		const svc = this.omnifocus ?? new OmniFocusSyncService(this);
-		await svc.runDoctor();
 	}
 
 	async restartConduit(): Promise<void> {
@@ -1018,37 +944,14 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (typeof merged.forecastShowSystemCalendars !== "boolean") {
 			merged.forecastShowSystemCalendars = DEFAULT_SETTINGS.forecastShowSystemCalendars;
 		}
-		if (typeof merged.omnifocusEnabled !== "boolean") {
-			merged.omnifocusEnabled = DEFAULT_SETTINGS.omnifocusEnabled;
-		}
-		if (typeof merged.omnifocusBridgeUrl !== "string") {
-			merged.omnifocusBridgeUrl = DEFAULT_SETTINGS.omnifocusBridgeUrl;
-		}
-		if (typeof merged.omnifocusProjectIdField !== "string" || !merged.omnifocusProjectIdField.trim()) {
-			merged.omnifocusProjectIdField = DEFAULT_SETTINGS.omnifocusProjectIdField;
-		}
-		if (typeof merged.omnifocusTaskIdField !== "string" || !merged.omnifocusTaskIdField.trim()) {
-			merged.omnifocusTaskIdField = DEFAULT_SETTINGS.omnifocusTaskIdField;
-		}
-		if (typeof merged.omnifocusSyncedAtField !== "string" || !merged.omnifocusSyncedAtField.trim()) {
-			merged.omnifocusSyncedAtField = DEFAULT_SETTINGS.omnifocusSyncedAtField;
-		}
-		if (typeof merged.omnifocusSyncHashField !== "string" || !merged.omnifocusSyncHashField.trim()) {
-			merged.omnifocusSyncHashField = DEFAULT_SETTINGS.omnifocusSyncHashField;
-		}
-		if (typeof merged.omnifocusPollSeconds !== "number") {
-			merged.omnifocusPollSeconds = DEFAULT_SETTINGS.omnifocusPollSeconds;
-		}
-		if (typeof merged.omnifocusSyncInbox !== "boolean") {
-			merged.omnifocusSyncInbox = DEFAULT_SETTINGS.omnifocusSyncInbox;
-		}
-		if (merged.omnifocusEnabled && merged.conduitEnabled) {
-			merged.conduitEnabled = false;
-		}
 		if (typeof merged.worldClocks !== "string") {
 			merged.worldClocks = DEFAULT_SETTINGS.worldClocks;
 		}
 		delete (merged as Record<string, unknown>).conduitSyncOverrides;
+		// OmniFocus integration was removed; drop its saved settings.
+		for (const key of Object.keys(merged)) {
+			if (key.startsWith("omnifocus")) delete (merged as Record<string, unknown>)[key];
+		}
 		if (
 			merged.calendarViewMode !== "month" &&
 			merged.calendarViewMode !== "workWeek" &&

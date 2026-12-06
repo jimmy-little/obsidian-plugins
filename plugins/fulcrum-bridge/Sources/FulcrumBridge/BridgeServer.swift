@@ -6,7 +6,6 @@ final class BridgeServer: @unchecked Sendable {
 	static let port: UInt16 = 9247
 
 	private let bridge = EventKitBridge()
-	private let omnifocus = OmniFocusBridge()
 	private var serverTask: Task<Void, Never>?
 	private(set) var lastError: String?
 
@@ -41,7 +40,7 @@ final class BridgeServer: @unchecked Sendable {
 	private func runServer() async {
 		do {
 			guard !Task.isCancelled else { return }
-			let handlers = HTTPHandlers(bridge: bridge, omnifocus: omnifocus)
+			let handlers = HTTPHandlers(bridge: bridge)
 			let server = HTTPServer(port: Self.port) { request in
 				do {
 					return try await handlers.route(request)

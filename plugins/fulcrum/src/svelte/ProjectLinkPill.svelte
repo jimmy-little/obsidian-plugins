@@ -2,7 +2,7 @@
 	import {setIcon} from "obsidian";
 
 	export let href: string;
-	export let label = "OmniFocus";
+	export let label = "Open";
 	export let icon = "list-checks";
 	export let title: string | undefined = undefined;
 

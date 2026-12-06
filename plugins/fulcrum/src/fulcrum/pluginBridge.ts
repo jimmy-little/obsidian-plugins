@@ -142,12 +142,6 @@ export interface FulcrumHost {
 	conduitClearProjectReminderList(projectPath: string): Promise<void>;
 	conduitIsProjectConnected(projectPath: string): boolean;
 	convertTaskToReminder(task: import("./types").IndexedTask): Promise<void>;
-	omnifocusCanSync(): boolean;
-	omnifocusIsProjectConnected(projectPath: string): boolean;
-	omnifocusConnectProject(projectPath: string): Promise<void>;
-	omnifocusClearProject(projectPath: string): Promise<void>;
-	omnifocusSyncNow(opts?: {projectPath?: string; projectOmniId?: string}): Promise<void>;
-	omnifocusRunDoctor(): Promise<void>;
 	remindersSyncNow(opts?: {projectPath?: string; listId?: string}): Promise<void>;
 	/** Tabled: native widget bridge — see timer/WidgetBridge.ts */
 	// scheduleWidgetBridgeSync?(): void;

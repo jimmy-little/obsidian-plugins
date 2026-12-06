@@ -93,8 +93,7 @@
 	import ProjectHeaderActiveTimers from "./ProjectHeaderActiveTimers.svelte";
 	import {showFulcrumProjectCardContextMenu} from "../fulcrum/projectCardContextMenu";
 	import {readProjectRemindersOpenLink} from "../conduit/mapping";
-	import {readProjectOmniFocusLink} from "../omnifocus/mapping";
-	import ProjectOmniFocusLinkPill from "./ProjectOmniFocusLinkPill.svelte";
+	import ProjectLinkPill from "./ProjectLinkPill.svelte";
 
 	type ProjectSummaryTab =
 		| "overview"
@@ -359,9 +358,6 @@
 				href: jiraHref(rollup.pageMeta.jira),
 			}
 		: null;
-	$: omniFocusLink = rollup
-		? (void rev, void sRev, readProjectOmniFocusLink(plugin.app, rollup.project, plugin.settings))
-		: null;
 	$: remindersOpenLink = rollup
 		? (void rev, void sRev, readProjectRemindersOpenLink(plugin.app, rollup.project, plugin.settings))
 		: null;
@@ -482,7 +478,7 @@
 						{#if rollup.project.areaName}
 							<div class="fulcrum-project-banner__area">{rollup.project.areaName}</div>
 						{/if}
-						{#if rollup.relatedProjects?.length > 0 || rollup.relatedProducts?.length > 0 || jiraTicket || omniFocusLink || remindersOpenLink}
+						{#if rollup.relatedProjects?.length > 0 || rollup.relatedProducts?.length > 0 || jiraTicket || remindersOpenLink}
 							<div class="fulcrum-project-banner__related">
 								{#if rollup.relatedProjects?.length > 0}
 									<div class="fulcrum-project-banner__related-row">
@@ -503,7 +499,7 @@
 										{/each}
 									</div>
 								{/if}
-								{#if rollup.relatedProducts?.length > 0 || jiraTicket || omniFocusLink || remindersOpenLink}
+								{#if rollup.relatedProducts?.length > 0 || jiraTicket || remindersOpenLink}
 									<div class="fulcrum-project-banner__related-row">
 										{#each rollup.relatedProducts as note (note.file.path)}
 											<button
@@ -547,14 +543,8 @@
 												</span>
 											{/if}
 										{/if}
-										{#if omniFocusLink}
-											<ProjectOmniFocusLinkPill
-												href={omniFocusLink.href}
-												title={`Open in OmniFocus (${omniFocusLink.id})`}
-											/>
-										{/if}
 										{#if remindersOpenLink}
-											<ProjectOmniFocusLinkPill
+											<ProjectLinkPill
 												href={remindersOpenLink.href}
 												label={remindersOpenLink.label}
 												title={remindersOpenLink.title}
