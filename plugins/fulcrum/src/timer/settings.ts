@@ -50,10 +50,6 @@ export interface TimerSettings {
 	lapseDataMigrated: boolean;
 	/** Where time entries live: the notes' frontmatter (legacy) or the Daybook server. */
 	timerBackend: "vault" | "daybook";
-	/** Daybook server URL, e.g. https://your-mac.your-tailnet.ts.net (no trailing slash needed). */
-	daybookUrl: string;
-	/** Id of the Obsidian secret (Settings → Secrets) that holds the Daybook API token. */
-	daybookTokenSecretId: string;
 }
 
 export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
@@ -98,8 +94,6 @@ export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
 	calendarShowEvents: true,
 	lapseDataMigrated: false,
 	timerBackend: "vault",
-	daybookUrl: "",
-	daybookTokenSecretId: "daybook-token",
 };
 
 export function normalizeQuickStartGroupBy(value: unknown): QuickStartGroupBy {

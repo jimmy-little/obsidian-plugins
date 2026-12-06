@@ -1,3 +1,4 @@
+import {daybookConnection} from "../daybook/connection";
 import {
 	App,
 	MarkdownView,
@@ -194,15 +195,10 @@ export class TimerModule {
 	/** Start the Daybook store and the polling that keeps this device current. No-op in vault mode. */
 	private initDaybookBackend(): void {
 		if (this.settings.timerBackend !== "daybook") return;
-		const app = this.app as App & {secretStorage?: {getSecret(id: string): string | null}};
-		const getConfig = () => {
-			const url = this.settings.daybookUrl.trim();
-			const token = app.secretStorage?.getSecret(this.settings.daybookTokenSecretId.trim() || "daybook-token");
-			return url && token ? {url, token} : null;
-		};
+		const getConfig = () => daybookConnection(this.app, this.host.settings);
 		if (!getConfig()) {
 			new Notice(
-				"Fulcrum: time entries are set to Daybook, but the server URL or token isn't set. Open Settings → Fulcrum → Time → Daybook.",
+				"Fulcrum: time entries are set to Daybook, but the server URL or token isn't set. Open Settings → Fulcrum → Daybook.",
 				12000,
 			);
 		}

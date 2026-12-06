@@ -1,3 +1,4 @@
+import {migrateDaybookTokenToSecret} from "./daybook/connection";
 import {
 	MarkdownRenderer,
 	Menu,
@@ -169,6 +170,8 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 	timer!: TimerModule;
 	conduit: ConduitService | null = null;
 	conduitConvertNoticeShown = false;
+	/** Set by loadSettings when it moved the Daybook token out of data.json; saved once after load. */
+	private daybookSettingsMigrated = false;
 	orbitHost!: OrbitHost;
 	/** Shared secret for the local Rostr update listener. Persisted beside settings. */
 	rostrBridgeToken = "";
@@ -182,6 +185,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		this.register(injectFulcrumPluginStyles(FULCRUM_PLUGIN_CSS));
 
 		await this.loadSettings();
+		if (this.daybookSettingsMigrated) await this.saveSettings();
 		initOrbitHost(this);
 		this.rostrBridge = new RostrBridge(this);
 		this.register(() => this.rostrBridge?.stop());
@@ -1017,6 +1021,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 				? (loaded.timer as Partial<typeof DEFAULT_SETTINGS.timer>)
 				: undefined,
 		);
+		this.mergeDaybookConnectionSettings(loaded);
 		if (
 			this.settings.timeModeTab !== "overview" &&
 			this.settings.timeModeTab !== "sessions"
@@ -1031,6 +1036,45 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		}
 		if ((this.settings.timeModeTab as string) === "quickStart") {
 			this.settings.timeModeTab = "overview";
+		}
+	}
+
+	/**
+	 * Fold the two old Daybook connections (Integrations: URL + plain-text token; Time: URL + secret id)
+	 * into the single `daybookServerUrl` + `daybookTokenSecretId`. A plain-text token moves into this
+	 * device's secret storage and is dropped from data.json only once it's safely there.
+	 */
+	private mergeDaybookConnectionSettings(loaded: Record<string, unknown>): void {
+		const s = this.settings as FulcrumSettings & Record<string, unknown>;
+		const timer = this.settings.timer as typeof this.settings.timer & Record<string, unknown>;
+		const timerUrl = typeof timer.daybookUrl === "string" ? timer.daybookUrl.trim() : "";
+		const timerSecret = typeof timer.daybookTokenSecretId === "string" ? timer.daybookTokenSecretId.trim() : "";
+		if (typeof loaded.daybookServerUrl !== "string" || !loaded.daybookServerUrl.trim() ||
+			loaded.daybookServerUrl.trim() === "http://localhost:8787") {
+			s.daybookServerUrl = timerUrl;
+		}
+		if (typeof loaded.daybookTokenSecretId !== "string" && timerSecret) {
+			s.daybookTokenSecretId = timerSecret;
+		}
+		delete timer.daybookUrl;
+		delete timer.daybookTokenSecretId;
+		delete s.daybookEnabled;
+
+		const plain = typeof s.daybookToken === "string" ? s.daybookToken : "";
+		if (!plain.trim()) {
+			delete s.daybookToken;
+			return;
+		}
+		const result = migrateDaybookTokenToSecret(this.app, s.daybookTokenSecretId, plain);
+		if (result === "moved" || result === "already-present") {
+			delete s.daybookToken;
+			this.daybookSettingsMigrated = true;
+		} else if (result === "conflict") {
+			new Notice(
+				`Fulcrum: the Daybook token saved in settings differs from the "${s.daybookTokenSecretId}" secret. ` +
+					"Pick the right secret under Settings → Fulcrum → Daybook; the old token is kept until then.",
+				15000,
+			);
 		}
 	}
 

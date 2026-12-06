@@ -42,10 +42,9 @@ describe("buildReminderQuery", () => {
 describe("DaybookRemindersClient", () => {
 	beforeEach(() => mockedRequestUrl.mockReset());
 
-	it("is null until Daybook is enabled and configured", () => {
-		expect(DaybookRemindersClient.fromSettings({daybookEnabled: false, daybookServerUrl: "http://x", daybookToken: "t"})).toBeNull();
-		expect(DaybookRemindersClient.fromSettings({daybookEnabled: true, daybookServerUrl: "", daybookToken: "t"})).toBeNull();
-		expect(DaybookRemindersClient.fromSettings({daybookEnabled: true, daybookServerUrl: "http://x", daybookToken: "t"})).not.toBeNull();
+	it("is null without a connection", () => {
+		expect(DaybookRemindersClient.fromConnection(null)).toBeNull();
+		expect(DaybookRemindersClient.fromConnection({url: "http://x", token: "t"})).not.toBeNull();
 	});
 
 	it("sends the bearer token and returns rows", async () => {

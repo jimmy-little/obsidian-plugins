@@ -8,6 +8,7 @@
  *
  * No Obsidian imports except `requestUrl`, so the pure helpers below run under vitest.
  */
+import type {DaybookConnection} from "./connection";
 import {requestUrl} from "obsidian";
 
 export interface DaybookReminder {
@@ -86,9 +87,8 @@ export class DaybookRemindersClient {
 		private readonly token: string,
 	) {}
 
-	static fromSettings(s: {daybookEnabled: boolean; daybookServerUrl: string; daybookToken: string}): DaybookRemindersClient | null {
-		if (!s.daybookEnabled || !s.daybookServerUrl.trim() || !s.daybookToken.trim()) return null;
-		return new DaybookRemindersClient(s.daybookServerUrl, s.daybookToken);
+	static fromConnection(conn: DaybookConnection | null): DaybookRemindersClient | null {
+		return conn ? new DaybookRemindersClient(conn.url, conn.token) : null;
 	}
 
 	private async get<T>(path: string): Promise<T> {

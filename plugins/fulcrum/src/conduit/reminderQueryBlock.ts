@@ -11,6 +11,7 @@
  * search, limit. Shows open reminders unless `completed: true` (only completed) or `completed: all`.
  */
 import {Notice, Platform, TFile, type MarkdownPostProcessorContext} from "obsidian";
+import {daybookConnection} from "../daybook/connection";
 import type FulcrumPlugin from "../main";
 import {
 	DaybookRemindersClient,
@@ -67,11 +68,11 @@ async function renderReminderQueryBlock(
 		el.createDiv({cls: "fulcrum-reminder-query-error", text: "Invalid fulcrum-reminders block. Example: due: today"});
 		return;
 	}
-	const client = DaybookRemindersClient.fromSettings(plugin.settings);
+	const client = DaybookRemindersClient.fromConnection(daybookConnection(plugin.app, plugin.settings));
 	if (!client) {
 		el.createDiv({
 			cls: "fulcrum-reminder-query-error",
-			text: "Reminders come from Daybook: turn it on and set its server and token in Settings → Daybook.",
+			text: "Reminders come from Daybook: set its server URL and token secret in Settings → Fulcrum → Daybook.",
 		});
 		return;
 	}
