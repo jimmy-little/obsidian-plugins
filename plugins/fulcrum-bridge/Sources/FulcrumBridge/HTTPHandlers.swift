@@ -3,6 +3,7 @@ import Foundation
 
 struct HTTPHandlers {
 	let bridge: EventKitBridge
+	let mirror: RemindersMirror
 
 	func route(_ request: HTTPRequest) async throws -> HTTPResponse {
 		let path = request.path
@@ -25,9 +26,18 @@ struct HTTPHandlers {
 					status: ok ? "ok" : "needs_permission",
 					authorization: auth,
 					calendarCount: calendarCount,
-					remindersRevision: bridge.currentRevision()
+					remindersRevision: bridge.currentRevision(),
+					mirror: await mirror.currentStatus()
 				)
 			)
+		}
+
+		// Reminders → Daybook mirror (RemindersMirror.swift).
+		if path == "/mirror/status" && method == "GET" {
+			return jsonResponse(await mirror.currentStatus())
+		}
+		if path == "/mirror/sync" && method == "POST" {
+			return jsonResponse(await mirror.syncNow())
 		}
 
 		do {
