@@ -109,8 +109,8 @@ This installs `~/Applications/FulcrumBridge.app` and registers `~/Library/Launch
 Logs: `~/Library/Logs/FulcrumBridge/stdout.log` and `stderr.log`
 
 ```bash
-# Restart manually
-launchctl kickstart -k gui/$(id -u)/com.fulcrum.bridge
+# Restart manually (launchd reopens it; `launchctl kickstart` only restarts the wrapper script)
+pkill -x FulcrumBridge
 
 # Stop and remove daemon (keeps app bundle)
 ./uninstall-daemon.sh
@@ -120,6 +120,13 @@ launchctl kickstart -k gui/$(id -u)/com.fulcrum.bridge
 ```
 
 Re-install after code changes: `./install-daemon.sh` (rebuilds and replaces the installed app).
+
+### Signing
+
+`build.sh` signs the app with a long-lived self-signed certificate (`scripts/signing.sh`), kept in its own
+keychain in `~/Library/Application Support/FulcrumBridge Signing/`. macOS ties Reminders and Calendar
+permission to that certificate rather than to each build, so you approve them once, not after every
+rebuild. Keep that folder; a new certificate means approving once more. `scripts/signing.sh info` shows it.
 
 ## Fulcrum usage
 
