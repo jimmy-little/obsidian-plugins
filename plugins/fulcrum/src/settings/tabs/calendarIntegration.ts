@@ -113,7 +113,6 @@ export function renderCalendarIntegrationSection(
 				plugin.settings.remindersBridgeUrl = v;
 				await plugin.saveSettings();
 				plugin.conduit?.invalidateBridge();
-				plugin.remindersSync?.invalidate();
 			}),
 		);
 	new Setting(containerEl)
@@ -123,7 +122,6 @@ export function renderCalendarIntegrationSection(
 				plugin.settings.remindersBridgeToken = v;
 				await plugin.saveSettings();
 				plugin.conduit?.invalidateBridge();
-				plugin.remindersSync?.invalidate();
 			}),
 		);
 
@@ -138,7 +136,6 @@ export function renderCalendarIntegrationSection(
 					btn.setDisabled(true);
 					try {
 						plugin.conduit?.invalidateBridge();
-				plugin.remindersSync?.invalidate();
 						await plugin.conduitRunDoctor();
 						new Notice("Bridge connection OK.");
 						refresh?.();

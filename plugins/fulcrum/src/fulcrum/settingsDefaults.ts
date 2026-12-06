@@ -347,10 +347,6 @@ export interface FulcrumSettings {
 	remindersBridgeUrl: string;
 	remindersBridgeToken: string;
 	appleReminderIdField: string;
-	appleReminderSyncHashField: string;
-	appleReminderSyncedAtField: string;
-	remindersPollSeconds: number;
-	remindersSyncInbox: boolean;
 	taskNotesArchiveFolder: string;
 	remindersQueryRefreshSeconds: number;
 	/** Project header pill: open Apple Reminders or GoodTask for a linked list. */
@@ -587,10 +583,6 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	remindersBridgeUrl: "http://127.0.0.1:9247",
 	remindersBridgeToken: "",
 	appleReminderIdField: "appleReminderId",
-	appleReminderSyncHashField: "appleReminderSyncHash",
-	appleReminderSyncedAtField: "appleReminderSyncedAt",
-	remindersPollSeconds: 30,
-	remindersSyncInbox: false,
 	taskNotesArchiveFolder: "35 Tasks/TaskNotes/Archive",
 	remindersQueryRefreshSeconds: 0,
 	remindersOpenTarget: "reminders",

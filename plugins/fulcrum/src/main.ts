@@ -141,7 +141,6 @@ import {openConnectRemindersListModal, clearProjectReminderList} from "./conduit
 import {ConduitService} from "./conduit/conduitService";
 import {registerReminderQueryBlock} from "./conduit/reminderQueryBlock";
 import {readProjectListId} from "./conduit/mapping";
-import {RemindersSyncService} from "./conduit/syncService";
 import {
 	convertInlineTaskToReminder,
 	convertTaskNoteToReminder,
@@ -172,7 +171,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 	vaultIndex!: VaultIndex;
 	timer!: TimerModule;
 	conduit: ConduitService | null = null;
-	remindersSync: RemindersSyncService | null = null;
 	conduitConvertNoticeShown = false;
 	orbitHost!: OrbitHost;
 	/** Shared secret for the local Rostr update listener. Persisted beside settings. */
@@ -487,21 +485,15 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		this.vaultIndex.cancelScheduledRebuild();
 		this.conduit?.stop();
 		this.conduit = null;
-		this.remindersSync?.stop();
-		this.remindersSync = null;
 		void this.timer?.onunload();
 	}
 
 	async restartConduit(): Promise<void> {
 		this.conduit?.stop();
 		this.conduit = null;
-		this.remindersSync?.stop();
-		this.remindersSync = null;
 		if (!ConduitService.canRun(this.settings)) return;
 		this.conduit = new ConduitService(this);
 		await this.conduit.start();
-		this.remindersSync = new RemindersSyncService(this);
-		await this.remindersSync.start();
 	}
 
 	async notifyConduitProjectCompleted(_projectPath: string): Promise<void> {
@@ -554,7 +546,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (!ConduitService.canRun(this.settings)) return;
 		try {
 			await clearProjectReminderList(this, projectPath);
-			this.remindersSync?.forgetLinkedList(projectPath);
 			const svc = this.conduit ?? new ConduitService(this);
 			await svc.refreshRemindersListCache();
 		} catch (e) {
@@ -576,16 +567,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		} else if (task.source === "taskNote") {
 			await convertTaskNoteToReminder(this, bridge, task, lists);
 		}
-	}
-
-	async remindersSyncNow(opts?: {projectPath?: string; listId?: string}): Promise<void> {
-		if (!RemindersSyncService.canRun(this.settings)) {
-			new Notice("Enable Reminders sync in Fulcrum settings (macOS only).");
-			return;
-		}
-		const svc = this.remindersSync ?? new RemindersSyncService(this);
-		this.remindersSync = svc;
-		await svc.tick({force: true, notify: true, ...opts});
 	}
 
 	private whenMetadataCacheReady(fn: () => void): void {
@@ -905,24 +886,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (typeof merged.appleReminderIdField !== "string" || !merged.appleReminderIdField.trim()) {
 			merged.appleReminderIdField = DEFAULT_SETTINGS.appleReminderIdField;
 		}
-		if (
-			typeof merged.appleReminderSyncHashField !== "string" ||
-			!merged.appleReminderSyncHashField.trim()
-		) {
-			merged.appleReminderSyncHashField = DEFAULT_SETTINGS.appleReminderSyncHashField;
-		}
-		if (
-			typeof merged.appleReminderSyncedAtField !== "string" ||
-			!merged.appleReminderSyncedAtField.trim()
-		) {
-			merged.appleReminderSyncedAtField = DEFAULT_SETTINGS.appleReminderSyncedAtField;
-		}
-		if (typeof merged.remindersPollSeconds !== "number") {
-			merged.remindersPollSeconds = DEFAULT_SETTINGS.remindersPollSeconds;
-		}
-		if (typeof merged.remindersSyncInbox !== "boolean") {
-			merged.remindersSyncInbox = DEFAULT_SETTINGS.remindersSyncInbox;
-		}
 		if (typeof merged.taskNotesArchiveFolder !== "string") {
 			merged.taskNotesArchiveFolder = DEFAULT_SETTINGS.taskNotesArchiveFolder;
 		}
@@ -948,9 +911,13 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			merged.worldClocks = DEFAULT_SETTINGS.worldClocks;
 		}
 		delete (merged as Record<string, unknown>).conduitSyncOverrides;
-		// OmniFocus integration was removed; drop its saved settings.
+		// Removed integrations: OmniFocus, and the two-way Reminders ↔ TaskNotes sync (Reminders now come
+		// from Daybook's mirror). Drop their saved settings.
 		for (const key of Object.keys(merged)) {
 			if (key.startsWith("omnifocus")) delete (merged as Record<string, unknown>)[key];
+		}
+		for (const key of ["appleReminderSyncHashField", "appleReminderSyncedAtField", "remindersPollSeconds", "remindersSyncInbox"]) {
+			delete (merged as Record<string, unknown>)[key];
 		}
 		if (
 			merged.calendarViewMode !== "month" &&
