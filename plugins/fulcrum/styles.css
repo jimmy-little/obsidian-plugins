@@ -2256,6 +2256,52 @@ span.fulcrum-project-related-pill {
 	margin-top: 0.35rem;
 }
 
+.fulcrum-reminder-query__updated--stale {
+	color: var(--text-warning);
+}
+
+.fulcrum-reminder-query__section {
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	padding: 0.55rem 0 0.2rem;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.fulcrum-reminder-query__section:first-child {
+	padding-top: 0.1rem;
+}
+
+.fulcrum-reminder-row--subtask {
+	padding-left: 1.4rem;
+}
+
+.fulcrum-reminder-row__checkbox:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+a.fulcrum-reminder-row__title {
+	color: var(--text-normal);
+	text-decoration: none;
+}
+
+a.fulcrum-reminder-row__title:hover {
+	text-decoration: underline;
+}
+
+.fulcrum-reminder-row__flag {
+	color: var(--color-orange);
+	font-size: var(--font-ui-smaller);
+}
+
+.fulcrum-reminder-row__link {
+	color: var(--text-accent);
+	text-decoration: none;
+}
+
 .fulcrum-task-inline-pill__to-reminder {
 	display: inline-flex;
 	align-items: center;
