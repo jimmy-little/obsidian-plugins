@@ -11230,3 +11230,23 @@ a.fulcrum-task-card__reminder-link:hover {
 .fulcrum-project-reminders__refresh {
 	margin-left: auto;
 }
+
+/* Today: Apple Reminder rows */
+.fulcrum-today__feed-status--overdue .fulcrum-today__feed-progress {
+	color: var(--color-red);
+}
+
+.fulcrum-today__feed-status.is-busy {
+	opacity: 0.5;
+	pointer-events: none;
+}
+
+.fulcrum-today__feed-reminder-kind {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+
+.fulcrum-today__feed-reminder-kind svg {
+	width: 0.85em;
+	height: 0.85em;
+}

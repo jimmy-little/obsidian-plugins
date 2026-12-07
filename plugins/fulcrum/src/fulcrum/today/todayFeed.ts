@@ -11,6 +11,7 @@ import {taskDisplayTitle} from "../utils/inlineTasks";
 import {parseDateTime} from "../utils/dateTimeParse";
 import {meetingEffectiveMinutes} from "../utils/meetingEffectiveMinutes";
 import type {JiraActivityItem} from "../jira/jiraTypes";
+import type {DaybookReminder} from "../../daybook/reminders";
 import {jiraActivityFeedItem as jiraActivityFeedRow} from "../jira/jiraFeedItem";
 
 const MORNING_END = 12 * 60;
@@ -25,6 +26,7 @@ export type TodayFeedKind =
 	| "task"
 	| "jiraTicket"
 	| "jiraComment"
+	| "reminder"
 	| "hourMarker";
 
 export type TodayFeedItem = {
@@ -68,6 +70,10 @@ export type TodayFeedItem = {
 	issueTypeName?: string;
 	/** Sidebar hierarchy indent (0 = epic/top-level). */
 	indentDepth?: number;
+	/** Apple Reminder rows (from Daybook's mirror). */
+	reminder?: DaybookReminder;
+	/** Reminder rows: overdue (due before the focal day and still open). */
+	overdue?: boolean;
 };
 
 export type TodayFeedSection = {
@@ -215,6 +221,39 @@ export function todayTaskFeedItem(
 	};
 }
 
+/** Minutes after local midnight of an ISO instant, for placing a timed reminder on the timeline. */
+function localMinutes(iso: string): number | null {
+	const d = new Date(iso);
+	return Number.isFinite(d.getTime()) ? d.getHours() * 60 + d.getMinutes() : null;
+}
+
+/**
+ * An Apple Reminder as a feed row. Timed reminders due on `dateIso` sit at their time; everything else
+ * (all-day, overdue) is untimed. The title opens it in Reminders.
+ */
+export function reminderFeedItem(
+	r: DaybookReminder,
+	dateIso: string,
+	project?: {name: string; path: string} | null,
+): TodayFeedItem {
+	const timed = !r.all_day && r.due_at != null && r.due_date === dateIso;
+	const overdue = !r.completed && r.due_date != null && r.due_date < dateIso;
+	const sub = project?.name ?? r.list;
+	return {
+		key: `reminder:${r.uuid}`,
+		kind: "reminder",
+		title: r.title,
+		startMinutes: timed ? localMinutes(r.due_at!) : null,
+		durationMinutes: null,
+		subtitle: overdue && r.due_date ? `${sub} · due ${r.due_date.slice(5).replace("-", "/")}` : sub,
+		projectPath: project?.path,
+		externalUrl: r.reminders_url,
+		reminder: r,
+		done: r.completed,
+		overdue,
+	};
+}
+
 /** Jira ticket/comment → a timeline row, placed by the local time of `timestampIso`. */
 export function jiraActivityFeedItem(item: JiraActivityItem): TodayFeedItem {
 	return jiraActivityFeedRow(item);
@@ -291,6 +330,8 @@ export function buildTodayFeed(params: {
 	doneStatuses?: Set<string>;
 	/** Full fetched list (not pre-filtered); only rows whose local timestamp falls on `dateIso` are shown. */
 	jiraItems?: JiraActivityItem[];
+	/** Reminders (already feed rows); only those due on `dateIso` go on the timeline. */
+	reminders?: TodayFeedItem[];
 }): TodayFeedSection[] {
 	const {dateIso} = params;
 	const items: TodayFeedItem[] = [];
@@ -384,6 +425,11 @@ export function buildTodayFeed(params: {
 	for (const j of params.jiraItems ?? []) {
 		if (jiraActivityDateIso(j) !== dateIso) continue;
 		items.push(jiraActivityFeedItem(j));
+	}
+
+	for (const r of params.reminders ?? []) {
+		if (r.reminder?.due_date !== dateIso) continue;
+		items.push(r);
 	}
 
 	items.sort(compareFeedItems);
