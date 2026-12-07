@@ -18,6 +18,8 @@ export interface DaybookTimeRow {
 	started_at: string;
 	ended_at: string | null;
 	tags?: string[] | null;
+	/** Vault path of the project note the time counts toward. */
+	project_path?: string | null;
 }
 
 export interface DaybookConfig {
@@ -61,6 +63,8 @@ export interface PutBody {
 	note_path: string;
 	tags: string[];
 	source: string;
+	/** Vault path of the project note; null when the note has none (the server then keeps what it has). */
+	project_path: string | null;
 }
 
 export type StoreStatus =
@@ -91,7 +95,7 @@ export function rowToEntry(row: DaybookTimeRow): TimeEntry {
 	};
 }
 
-export function entryToBody(entry: TimeEntry, notePath: string): PutBody {
+export function entryToBody(entry: TimeEntry, notePath: string, projectPath: string | null = null): PutBody {
 	if (entry.startTime == null) throw new Error("a time entry needs a start time");
 	return {
 		started_at: iso(entry.startTime),
@@ -100,6 +104,7 @@ export function entryToBody(entry: TimeEntry, notePath: string): PutBody {
 		note_path: notePath,
 		tags: entry.tags ?? [],
 		source: SOURCE,
+		project_path: projectPath,
 	};
 }
 
@@ -140,9 +145,9 @@ export class DaybookTimeStore {
 	// ── Writes ────────────────────────────────────────────────────────────────
 
 	/** Create or replace one entry (start, stop, edit, ± minutes). Never throws; the queue retries. */
-	put(entry: TimeEntry, notePath: string): void {
+	put(entry: TimeEntry, notePath: string, projectPath: string | null = null): void {
 		if (!isEntryUuid(entry.id)) throw new Error(`time entry id must be a UUID, got "${entry.id}"`);
-		const body = entryToBody(entry, notePath);
+		const body = entryToBody(entry, notePath, projectPath);
 		// A newer write for the same entry replaces an unsent one.
 		this.queue = this.queue.filter((op) => !(op.kind === "put" && op.id === entry.id));
 		this.queue.push({kind: "put", id: entry.id, body});
