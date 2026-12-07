@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type {WorkspaceLeaf} from "obsidian";
 	import {Notice, Platform} from "obsidian";
-	import {onMount} from "svelte";
+	import {onDestroy, onMount} from "svelte";
 	import type {RemindersBridge} from "../conduit/remindersBridge";
 	import {readProjectListId} from "../conduit/mapping";
 	import {loadKanbanReminders, type KanbanReminders} from "../daybook/kanbanReminders";
@@ -10,7 +10,13 @@
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {KanbanDimension, KanbanSwimlaneDimension} from "../fulcrum/settingsDefaults";
 	import {isDoneStatus, isProjectDone, parseDoneStatusSet} from "../fulcrum/settingsDefaults";
-	import {areaFilterState, indexRevision, settingsRevision, viewProjectFilterPaths} from "../fulcrum/stores";
+	import {
+		areaFilterState,
+		indexRevision,
+		reminderRevision,
+		settingsRevision,
+		viewProjectFilterPaths,
+	} from "../fulcrum/stores";
 	import {
 		areaPathEnabled,
 		buildAreaLifeModeMap,
@@ -116,20 +122,33 @@
 	let kanbanReminders: KanbanReminders | null = null;
 	let reminderBridge: RemindersBridge | null = null;
 	let reminderLoadId = 0;
-	$: reminderProjects = effectiveKanbanView === "tasks" ? activeProjects : [];
+	let reminderRetry: number | undefined;
+	let reminderPoll: number | undefined;
+	// A project's own board takes the project straight from the index (as its Tasks tab does), not
+	// through the global area / project filters, which belong to the main Kanban view.
+	$: embeddedProject = filterProjectPath
+		? (void rev, plugin.vaultIndex.resolveProjectByPath(filterProjectPath) ?? null)
+		: null;
+	$: reminderProjects = filterProjectPath
+		? embeddedProject ? [embeddedProject] : []
+		: effectiveKanbanView === "tasks" ? activeProjects : [];
 	$: reminderKey = (void sRev, reminderProjects
 		.map((p) => `${p.file.path}=${readProjectListId(plugin.app, p, plugin.settings) ?? ""}`)
 		.join("|"));
-	$: void reloadReminders(reminderKey);
+	// Reload when the projects or their lists change, and after a reminder changes anywhere in Fulcrum.
+	$: void reloadReminders(reminderKey, $reminderRevision);
 
-	async function reloadReminders(_key?: string): Promise<void> {
+	async function reloadReminders(_key?: string, _rev?: number): Promise<void> {
 		const id = ++reminderLoadId;
+		window.clearTimeout(reminderRetry);
 		try {
 			const loaded = reminderProjects.length > 0 ? await loadKanbanReminders(plugin, reminderProjects) : null;
 			if (id === reminderLoadId) kanbanReminders = loaded;
 		} catch (e) {
 			console.warn("Fulcrum: couldn't load reminders for the board", e);
-			if (id === reminderLoadId) kanbanReminders = null;
+			// Keep what's shown and try again shortly: a busy or restarting server shouldn't leave the
+			// board without reminders until it's reopened.
+			if (id === reminderLoadId) reminderRetry = window.setTimeout(() => void reloadReminders(), 15_000);
 		}
 	}
 
@@ -137,6 +156,15 @@
 		if (Platform.isDesktopApp && plugin.settings.conduitEnabled) {
 			void plugin.getRemindersBridge().then((b) => (reminderBridge = b)).catch(() => undefined);
 		}
+		// Pick up changes made in Reminders itself (the mirror syncs on its own), like Today does.
+		const sec = plugin.settings.remindersQueryRefreshSeconds > 0 ? plugin.settings.remindersQueryRefreshSeconds : 300;
+		reminderPoll = window.setInterval(() => void reloadReminders(), sec * 1000);
+	});
+
+	onDestroy(() => {
+		window.clearInterval(reminderPoll);
+		window.clearTimeout(reminderRetry);
+		reminderLoadId++; // a load still in flight lands nowhere
 	});
 
 	/** Draws a reminder with the shared task-card renderer (daybook/reminderCard.ts). */
