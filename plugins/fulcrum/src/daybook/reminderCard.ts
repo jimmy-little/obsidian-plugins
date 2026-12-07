@@ -1,3 +1,5 @@
+import {reminderTimerKey} from "../timer/daybookTimeStore";
+import type {TimerControl} from "../timer/timerControl";
 import {Notice, Platform, setIcon} from "obsidian";
 import type {App} from "obsidian";
 import type {FulcrumSettings} from "../fulcrum/settingsDefaults";
@@ -26,6 +28,22 @@ export interface ReminderCardContext {
 	openProject?: (project: IndexedProject) => void;
 	/** Called after a change was written to Reminders and pushed to Daybook. */
 	onChanged: () => void | Promise<void>;
+	/** Daybook timers (Daybook mode): adds a play/stop button. Null or absent = no button. */
+	timer?: TimerControl | null;
+}
+
+const TIMER_BUTTON_CLS = "fulcrum-reminder-timer-btn";
+
+/** Set every reminder timer button on screen to running / not running (call when timers change). */
+export function syncReminderTimerButtons(control: TimerControl | null, doc: Document = document): void {
+	for (const btn of Array.from(doc.querySelectorAll<HTMLElement>(`.${TIMER_BUTTON_CLS}`))) {
+		const running = !!control && control.isRunning(btn.dataset.timerKey ?? "");
+		if (btn.hasClass("is-running") === running) continue;
+		btn.toggleClass("is-running", running);
+		btn.setAttr("aria-label", running ? "Stop timer" : "Start timer");
+		btn.empty();
+		setIcon(btn, running ? "square" : "play");
+	}
 }
 
 /** Projects that are linked to a Reminders list, keyed by that list's uuid. */
@@ -128,6 +146,22 @@ export function reminderCard(
 	}
 
 	const content = main.createDiv({cls: "fulcrum-task-card__content"});
+	const timer = ctx.timer;
+	if (timer && !r.completed) {
+		const key = reminderTimerKey(r.uuid);
+		const running = timer.isRunning(key);
+		const btn = main.createEl("button", {
+			cls: ["clickable-icon", TIMER_BUTTON_CLS],
+			attr: {"aria-label": running ? "Stop timer" : "Start timer", "data-timer-key": key},
+		});
+		btn.toggleClass("is-running", running);
+		setIcon(btn, running ? "square" : "play");
+		btn.addEventListener("click", (ev) => {
+			ev.preventDefault();
+			ev.stopPropagation();
+			timer.toggle({key, label: r.title, projectPath: project?.file.path ?? null});
+		});
+	}
 	const title = content.createDiv({
 		cls: "fulcrum-task-card__title",
 		attr: {role: "button", tabindex: "0", title: "Open in Reminders"},

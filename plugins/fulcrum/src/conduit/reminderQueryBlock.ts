@@ -168,6 +168,7 @@ function render(
 			showProject: !config.project,
 			openProject: (p) => void plugin.openProjectSummary(p.file.path),
 			onChanged: reload,
+			timer: plugin.timer?.control ?? null,
 		},
 		// Sections only in Reminders' own order (not when the block sorts by due).
 		{sections: !config.due},

@@ -128,16 +128,55 @@ export class DaybookTimerBackend {
 		for (const r of this.entriesFor(path)) if (!keep.has(r.id)) this.deleteEntry(path, r.id);
 	}
 
-	/** This device started, stopped or edited an entry: show it now and queue the write. */
-	saveEntry(path: string, entry: TimeEntry): void {
-		this.store.put(entry, path, this.projectFor(path));
+	/** Timers running now (a start and no end), with the note path or reminder key they're on. */
+	running(): Array<{key: string; entry: TimeEntry}> {
+		const out: Array<{key: string; entry: TimeEntry}> = [];
+		for (const [key, list] of this.byPath) {
+			for (const entry of list) if (entry.startTime != null && entry.endTime == null) out.push({key, entry});
+		}
+		return out.sort((a, b) => (a.entry.startTime ?? 0) - (b.entry.startTime ?? 0));
+	}
+
+	/**
+	 * This device started, stopped or edited an entry: show it now and queue the write.
+	 *
+	 * One timer at a time, the same rule the server applies: starting one ends every timer that started
+	 * earlier, at the new start; if one that started later is already running, the new one ends where it
+	 * began. Doing it here too means the change shows at once and holds offline. Keys whose timers were
+	 * ended this way are reported as "remote" changes, since the caller doesn't hold their new state.
+	 */
+	saveEntry(path: string, entry: TimeEntry, projectPath?: string | null): void {
+		const before = this.entriesFor(path).find((e) => e.id === entry.id);
+		const wasRunning = !!before && before.startTime != null && before.endTime == null;
+		const starts = entry.startTime != null && entry.endTime == null && !wasRunning;
+		const ended: string[] = [];
+		if (starts) {
+			const start = entry.startTime!;
+			for (const other of this.running()) {
+				if (other.entry.id === entry.id) continue;
+				const otherStart = other.entry.startTime ?? 0;
+				if (otherStart <= start) {
+					this.write(other.key, {...other.entry, endTime: start, duration: start - otherStart, tags: [...other.entry.tags]});
+					ended.push(other.key);
+				} else if (entry.endTime == null) {
+					entry = {...entry, endTime: otherStart, duration: otherStart - start};
+				}
+			}
+		}
+		this.write(path, entry, projectPath);
+		this.onChange([path], "local");
+		// Even the same note: the caller's copy still shows its other timer running.
+		if (ended.length) this.onChange([...new Set(ended)], "remote");
+	}
+
+	private write(path: string, entry: TimeEntry, projectPath?: string | null): void {
+		this.store.put(entry, path, projectPath ?? this.projectFor(path));
 		const list = [...this.entriesFor(path)];
 		const i = list.findIndex((e) => e.id === entry.id);
 		if (i >= 0) list[i] = entry;
 		else list.push(entry);
 		list.sort((a, b) => (a.startTime ?? 0) - (b.startTime ?? 0));
 		this.byPath.set(path, list);
-		this.onChange([path], "local");
 	}
 
 	/** This device deleted an entry. */

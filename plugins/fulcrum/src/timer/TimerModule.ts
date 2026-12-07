@@ -20,6 +20,11 @@ import type {FulcrumTimerHost} from "./host";
 import {requestUrl} from "obsidian";
 import {DaybookTimeStore, newTimerEntryId, type PendingOp, type StoreStatus} from "./daybookTimeStore";
 import {DaybookTimerBackend} from "./daybookTimerBackend";
+import {isReminderTimerKey} from "./daybookTimeStore";
+import {TimerControl} from "./timerControl";
+import {StartTimerModal} from "./StartTimerModal";
+import {syncReminderTimerButtons} from "../daybook/reminderCard";
+import {timerRevision} from "../fulcrum/stores";
 import type {TimerSettings, QuickStartGroupBy} from "./settings";
 import type {IndexedProject} from "../fulcrum/types";
 import {isUnderFolder} from "../fulcrum/utils/paths";
@@ -151,6 +156,10 @@ export class TimerModule {
 	timeData: Map<string, PageTimeData> = new Map();
 	/** Set when `timerBackend` is "daybook": time entries live on the Daybook server, not in the notes. */
 	daybook: DaybookTimerBackend | null = null;
+	/** Start / stop / adjust for the timer panel and card buttons (Daybook mode only). */
+	control: TimerControl | null = null;
+	/** Project note of each reminder a timer was started on here (reminders have no note to read it from). */
+	private readonly reminderProjects = new Map<string, string>();
 	/** Latest sync state of the Daybook store, shown in the status bar. */
 	daybookStatus: StoreStatus = {state: "idle"};
 	entryCache: EntryCache = {}; // In-memory cache indexed by file path (lazy-loaded)
@@ -240,8 +249,14 @@ export class TimerModule {
 			store,
 			(paths, source) => this.onDaybookEntriesChanged(paths, source),
 			Date.now,
-			(path) => this.projectPathForNote(path),
+			(path) => (isReminderTimerKey(path) ? this.reminderProjects.get(path) ?? null : this.projectPathForNote(path)),
 		);
+		this.control = new TimerControl(this.daybook, (key, project) => {
+			if (project) this.reminderProjects.set(key, project);
+		});
+		// Play/stop buttons on reminder cards follow the running timer wherever it changes.
+		this.register(timerRevision.subscribe(() => syncReminderTimerButtons(this.control)));
+		this.addDaybookTimerCommands();
 		setTimerEntryProvider((path) => this.daybook?.entriesFor(path) ?? []);
 		this.register(() => {
 			setTimerEntryProvider(null);
@@ -264,6 +279,8 @@ export class TimerModule {
 	private onDaybookEntriesChanged(paths: string[], source: "remote" | "local"): void {
 		if (source === "remote") {
 			for (const path of paths) {
+				// Time on a reminder has no note: it lives only in the Daybook mirror (timer panel, cards).
+				if (isReminderTimerKey(path)) continue;
 				const entries = (this.daybook?.entriesFor(path) ?? []).map((e) => ({...e, tags: [...e.tags]}));
 				if (entries.length === 0) {
 					this.timeData.delete(path);
@@ -1128,13 +1145,16 @@ export class TimerModule {
 			return;
 		}
 
-		// Find all active timers
+		// Find all active timers (in Daybook mode from the mirror, which also has timers on reminders)
 		const activeTimers: Array<{ filePath: string; entry: TimeEntry }> = [];
-		
-		for (const [filePath, pageData] of this.timeData) {
-			for (const entry of pageData.entries) {
-				if (entry.startTime !== null && entry.endTime === null) {
-					activeTimers.push({ filePath, entry });
+		if (this.daybook) {
+			for (const r of this.daybook.running()) activeTimers.push({filePath: r.key, entry: r.entry});
+		} else {
+			for (const [filePath, pageData] of this.timeData) {
+				for (const entry of pageData.entries) {
+					if (entry.startTime !== null && entry.endTime === null) {
+						activeTimers.push({ filePath, entry });
+					}
 				}
 			}
 		}
@@ -1637,6 +1657,55 @@ export class TimerModule {
 		}
 		
 		return null;
+	}
+
+	private pickerHost() {
+		return {app: this.app, settings: this.host.settings, vaultIndex: this.host.vaultIndex};
+	}
+
+	private addDaybookTimerCommands(): void {
+		this.addCommand({
+			id: "fulcrum-timer-start-on",
+			name: "Start timer on…",
+			checkCallback: (checking) => {
+				if (!this.control) return false;
+				if (!checking) new StartTimerModal({...this.pickerHost(), timer: this}, this.control).open();
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "fulcrum-timer-start-current-note",
+			name: "Start timer on current note",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!this.control || !(file instanceof TFile) || file.extension !== "md") return false;
+				if (!checking) this.control.start({key: file.path, label: this.timerTargetName(file.path)});
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "fulcrum-timer-stop-running",
+			name: "Stop running timer",
+			checkCallback: (checking) => {
+				if (!this.control?.current()) return false;
+				if (!checking) this.control.stop();
+				return true;
+			},
+		});
+	}
+
+	/** Project note for a timer key: a note's (see projectPathForNote) or a reminder's, if known here. */
+	projectPathForKey(key: string): string | null {
+		return isReminderTimerKey(key) ? this.reminderProjects.get(key) ?? null : this.projectPathForNote(key);
+	}
+
+	/** What to call a timer target: a note's title (frontmatter `title`, else file name); a reminder's label. */
+	timerTargetName(key: string, entry?: {label?: string} | null): string {
+		if (isReminderTimerKey(key)) return entry?.label?.trim() || "Reminder";
+		const file = this.app.vault.getAbstractFileByPath(key);
+		const title: unknown = file instanceof TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter?.title : null;
+		if (typeof title === "string" && title.trim()) return title.trim();
+		return file instanceof TFile ? file.basename : key.split("/").pop()?.replace(/\.md$/i, "") ?? key;
 	}
 
 	/**

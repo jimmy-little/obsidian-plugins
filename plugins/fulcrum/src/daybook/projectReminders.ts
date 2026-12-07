@@ -59,6 +59,7 @@ export function mountProjectReminders(el: HTMLElement, plugin: FulcrumHost, proj
 						projects: projectsByReminderList(plugin.app, plugin.settings, [project]),
 						showProject: false,
 						onChanged: load,
+						timer: plugin.timer?.control ?? null,
 					},
 					{sections: true},
 				);

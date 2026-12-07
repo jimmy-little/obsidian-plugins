@@ -179,6 +179,7 @@
 					showProject: !filterProjectPath,
 					openProject: (p) => void plugin.openProjectSummary(p.file.path),
 					onChanged: () => reloadReminders(),
+					timer: plugin.timer?.control ?? null,
 				}),
 			);
 		};

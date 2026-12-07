@@ -11250,3 +11250,161 @@ a.fulcrum-task-card__reminder-link:hover {
 	width: 0.85em;
 	height: 0.85em;
 }
+
+/* ── Timer panel (Daybook mode, in the Timer / Active timers sidebar view) ── */
+.fulcrum-timer-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.9rem;
+	padding: 0.5rem 0.25rem;
+}
+.fulcrum-timer-panel__running {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	padding: 0.65rem 0.75rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+}
+.fulcrum-timer-panel__running.is-running {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+}
+.fulcrum-timer-panel__idle {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+.fulcrum-timer-panel__target {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	font-weight: 600;
+	min-width: 0;
+}
+.fulcrum-timer-panel__kind {
+	display: inline-flex;
+	color: var(--text-muted);
+	flex: none;
+}
+.fulcrum-timer-panel__kind svg {
+	width: 0.95em;
+	height: 0.95em;
+}
+.fulcrum-timer-panel__name {
+	color: var(--text-normal);
+	text-decoration: none;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.fulcrum-timer-panel__name:hover,
+.fulcrum-timer-panel__recent-name:hover {
+	text-decoration: underline;
+}
+.fulcrum-timer-panel__project {
+	align-self: flex-start;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	text-decoration: none;
+}
+.fulcrum-timer-panel__clock-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+.fulcrum-timer-panel__elapsed {
+	font-size: 1.6em;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+.fulcrum-timer-panel__stop,
+.fulcrum-timer-panel__start-here,
+.fulcrum-timer-panel__pick {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+}
+.fulcrum-timer-panel__stop svg,
+.fulcrum-timer-panel__start-here svg,
+.fulcrum-timer-panel__pick svg {
+	width: 0.9em;
+	height: 0.9em;
+}
+.fulcrum-timer-panel__adjust {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+.fulcrum-timer-panel__start-input {
+	font-size: var(--font-ui-small);
+	padding: 0 0.25rem;
+}
+.fulcrum-timer-panel__nudge {
+	font-size: var(--font-ui-smaller);
+	padding: 0.1rem 0.45rem;
+	font-variant-numeric: tabular-nums;
+}
+.fulcrum-timer-panel__start {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+}
+.fulcrum-timer-panel__start button {
+	justify-content: flex-start;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.fulcrum-timer-panel__heading {
+	font-size: var(--font-ui-smaller);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--text-faint);
+	margin-bottom: 0.25rem;
+}
+.fulcrum-timer-panel__recent-row {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	padding: 0.2rem 0;
+	min-width: 0;
+}
+.fulcrum-timer-panel__recent-text {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+.fulcrum-timer-panel__recent-name {
+	color: var(--text-normal);
+	text-decoration: none;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.fulcrum-timer-panel__recent-meta {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.fulcrum-start-timer-suggestion__detail {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+/* Play / stop on reminder cards */
+.fulcrum-reminder-timer-btn {
+	flex: none;
+	align-self: center;
+	color: var(--text-faint);
+}
+.fulcrum-task-card--reminder:hover .fulcrum-reminder-timer-btn {
+	color: var(--text-muted);
+}
+.fulcrum-reminder-timer-btn.is-running {
+	color: var(--interactive-accent);
+}
+.fulcrum-reminder-timer-btn svg {
+	width: 0.95em;
+	height: 0.95em;
+}
