@@ -142,7 +142,6 @@ export interface FulcrumHost {
 	conduitClearProjectReminderList(projectPath: string): Promise<void>;
 	conduitIsProjectConnected(projectPath: string): boolean;
 	convertTaskToReminder(task: import("./types").IndexedTask): Promise<void>;
-	remindersSyncNow(opts?: {projectPath?: string; listId?: string}): Promise<void>;
 	/** Tabled: native widget bridge — see timer/WidgetBridge.ts */
 	// scheduleWidgetBridgeSync?(): void;
 	/** Renders markdown into a host element (e.g. activity note preview). */

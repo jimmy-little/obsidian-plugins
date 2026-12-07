@@ -46,12 +46,6 @@ export interface UpdateReminderOptions {
 	listName?: string;
 }
 
-export interface RemindersSyncFingerprint {
-	title: string;
-	due: string | null;
-	completed: boolean;
-	listId: string | null;
-}
 
 export interface BridgeCalendarRow {
 	id: string;

@@ -72,10 +72,6 @@ export class ConnectRemindersListModal extends FuzzySuggestModal<ConnectListChoi
 			}
 			await this.host.vaultIndex.rebuild();
 			new Notice(`Reminders list set for "${this.project.name}".`);
-			await this.host.remindersSyncNow({
-				projectPath: this.project.file.path,
-				listId,
-			});
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
 			new Notice(`Could not set Reminders list: ${msg}`);

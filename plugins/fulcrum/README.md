@@ -11,47 +11,34 @@ Fulcrum indexes **task notes** (YAML frontmatter compatible with [TaskNotes](htt
 - **Recurring tasks** use RFC 5545 RRULE in frontmatter (`recurrence`, `complete_instances`, `recurrence_anchor`).
 - **Inline tasks** with your configured include tag appear in Fulcrum with distinct card styling.
 
-## Reminders sync (macOS)
+## Apple Reminders
 
-Two-way mirror between **Fulcrum tasks** (task notes and inline checkboxes on a linked project) and **Apple Reminders**. Tasks are linked by stable EventKit ids (`appleReminderListId` on project notes, `appleReminderId` on task notes, `<!-- reminder-id: … -->` on inline lines). Recurring vault tasks and recurring Reminders are skipped.
-
-iPhone captures sync through iCloud to this Mac’s EventKit, then into the vault while Fulcrum Bridge and Obsidian are running.
-
-Enable under **Settings → Fulcrum → Integrations → Reminders sync**. Requires [Fulcrum Bridge](../fulcrum-bridge/README.md).
+Reminders stay in **Apple Reminders**. Fulcrum no longer copies them into task notes. [Fulcrum Bridge](../fulcrum-bridge/README.md) mirrors every list, section, tag and subtask into Daybook (via remctl), and `fulcrum-reminders` blocks read that mirror, so they work on every device where Daybook is reachable.
 
 ### Setup
 
-1. Build and run [`plugins/fulcrum-bridge`](../fulcrum-bridge/README.md) (`./build.sh` then `./install-daemon.sh`).
-2. Grant Reminders and Calendar access.
-3. Enable Reminders sync in Fulcrum settings.
-4. On a project: **Set Reminders list…**
-5. Use **Reminders: Sync now** or wait for the poll / EventKit change wake.
-
-Unlinked vault tasks are not dumped into Reminders. Optional **Pull default Reminders list** creates vault notes for incomplete items on the Mac default list.
+1. Build and run [`plugins/fulcrum-bridge`](../fulcrum-bridge/README.md) (`./build.sh`, then `./install-daemon.sh`), and set up `daybook.json` for the mirror.
+2. Enable Daybook under **Settings → Fulcrum → Integrations** (server URL and a token with reminders read scope).
+3. Optional, for checkboxes and convert actions on the Mac: turn on **Use Fulcrum Bridge** under **Apple Reminders**.
+4. On a project: **Set Reminders list…** to link it to a list.
 
 ### Query blocks
 
-Live views of Apple Reminders (including unlinked lists such as shopping):
-
 ````markdown
 ```fulcrum-reminders
+project: this
 due: today
-list: Shopping
-completed: false
+tags include: #do-this
+flagged: true
+completed: all
 ```
 ````
 
-Checkboxes complete/reopen the Apple Reminder directly. Right-click a row on an **unlinked** list for **Create task note** (deletes the Reminder). Tag filters are empty: EventKit does not expose Reminder tags.
+Keys: `list`, `project` (`this` = the current note's project), `section`, `due`, `tags include`, `flagged`, `completed` (`false` by default, `true` or `all`), `limit`. A single-list block groups rows by section; subtasks nest under their parent. Titles open the reminder in Reminders. On a Mac with the bridge, checkboxes complete or reopen the reminder and trigger an immediate mirror sync. Elsewhere they are read-only. The footer shows how old the mirror is and warns when it is stale.
 
-### Convert actions (unlinked lists only)
+### Convert to Reminder
 
-| Source | Action |
-|--------|--------|
-| Inline task | **Convert to Reminder** — marks line done; creates Reminder |
-| Task note | **Convert to Reminder** — marks done, archives note, creates Reminder |
-| Reminder row | **Create task note** — deletes Reminder, creates task note |
-
-Linked projects use two-way sync instead of convert.
+Right-click an inline task or task note and choose **Convert to Reminder**. This creates the reminder in the project's linked list (or the inbox list) and marks the vault task done. Task notes are archived.
 
 ### Calendar overlay
 
