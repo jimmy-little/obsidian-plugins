@@ -4,6 +4,7 @@ import type {BridgeCalendarEvent} from "./types";
 import type {CalendarEvent} from "../fulcrum/utils/calendarEvents";
 import {createRemindersBridge} from "./remindersBridge";
 import {padBridgeCalendarQuery, selectedBridgeCalendarIds} from "../fulcrum/tasks/forecastCalendar";
+import {resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
 import {localDateAndStartMinutes} from "../fulcrum/utils/worldClocks";
 
 export function bridgeCalendarEventToCalendarEvent(
@@ -27,7 +28,7 @@ export function bridgeCalendarEventToCalendarEvent(
 		startMinutes: timed.startMinutes,
 		durationMinutes,
 		title: row.title,
-		accentCss: "var(--text-muted)",
+		accentCss: calendarColor?.trim() ? resolveProjectAccentCss(calendarColor.trim()) : "var(--text-muted)",
 		open: () => undefined,
 		location: row.location?.trim() || undefined,
 		calendarColor: calendarColor?.trim() || undefined,

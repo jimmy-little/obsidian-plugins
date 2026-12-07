@@ -12,6 +12,7 @@ import type {
 	IndexedProject,
 	IndexedTask,
 } from "../types";
+import type {DaybookReminder} from "../../daybook/reminders";
 import {meetingEffectiveMinutes} from "./meetingEffectiveMinutes";
 import {parseDateTime, localDateIsoFromDate as localDateIso} from "./dateTimeParse";
 import {resolveProjectAccentCss} from "./projectVisual";
@@ -20,7 +21,7 @@ import {taskDisplayTitle} from "./inlineTasks";
 
 export {parseDateTime} from "./dateTimeParse";
 
-export type CalendarEventKind = "task" | "meeting" | "logged" | "planned" | "planner" | "note" | "external";
+export type CalendarEventKind = "task" | "meeting" | "logged" | "planned" | "planner" | "note" | "external" | "reminder";
 
 export type CalendarEvent = {
 	kind: CalendarEventKind;
@@ -40,6 +41,8 @@ export type CalendarEvent = {
 	task?: IndexedTask;
 	/** For meetings */
 	meeting?: IndexedMeeting;
+	/** Apple Reminder (Daybook mirror) */
+	reminder?: DaybookReminder;
 	/** For atomic notes shown on the calendar */
 	note?: AtomicNoteRow;
 	/** Daily-note planner line */
@@ -118,12 +121,35 @@ export function taskDueDateToCalendarEvent(
 	};
 }
 
+/** An open Apple Reminder as a calendar item: timed ones sit at their time, others are all-day. */
+export function reminderToCalendarEvent(r: DaybookReminder, accentCss: string | null): CalendarEvent | null {
+	if (!r.due_date || r.completed) return null;
+	let startMinutes: number | null = null;
+	if (!r.all_day && r.due_at) {
+		const d = new Date(r.due_at);
+		if (!Number.isNaN(d.getTime())) startMinutes = d.getHours() * 60 + d.getMinutes();
+	}
+	return {
+		kind: "reminder",
+		dateIso: r.due_date,
+		startMinutes,
+		durationMinutes: startMinutes == null ? null : DEFAULT_DURATION_MINUTES,
+		title: r.title,
+		accentCss,
+		open: () => {
+			window.open(r.reminders_url);
+		},
+		reminder: r,
+	};
+}
+
 /** Stable key for Svelte `{#each}` / DnD identity. */
 export function calendarEventKey(e: CalendarEvent): string {
 	if (e.task) {
 		const occ = e.occurrenceDateIso ?? e.dateIso;
 		return `task:${e.task.file.path}:${e.task.line ?? ""}:${occ}:${e.isGhostOccurrence ? "ghost" : "live"}`;
 	}
+	if (e.reminder) return `reminder:${e.reminder.uuid}`;
 	if (e.meeting) return `meeting:${e.meeting.file.path}:${e.dateIso}`;
 	if (e.note) return `note:${e.note.file.path}:${e.dateIso}`;
 	if (e.planner) return `planner:${e.planner.file.path}:${e.planner.line}`;

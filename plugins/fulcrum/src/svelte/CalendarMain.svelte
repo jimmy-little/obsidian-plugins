@@ -1,5 +1,9 @@
 <script lang="ts">
 	import {onMount} from "svelte";
+	import CalendarEventIcon from "./CalendarEventIcon.svelte";
+	import {layoutOverlaps} from "../fulcrum/calendar/overlapLayout";
+	import {daybookConnection} from "../daybook/connection";
+	import {DaybookRemindersClient, type DaybookReminder} from "../daybook/reminders";
 	import {Notice, TFile} from "obsidian";
 	import type {WorkspaceLeaf} from "obsidian";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
@@ -37,6 +41,7 @@
 		taskOccurrenceToCalendarEvents,
 		meetingToCalendarEvent,
 		atomicNoteToCalendarEvent,
+		reminderToCalendarEvent,
 		projectColorMap,
 		calendarEventKey,
 		type CalendarEvent,
@@ -44,6 +49,7 @@
 	import {isRecurringParentTask, horizonRecurringOccurrenceDates} from "../fulcrum/tasks/horizonRecurringOccurrences";
 	import {resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
 	import {fetchBridgeCalendarEvents} from "../conduit/bridgeCalendar";
+	import {projectsByReminderList} from "../daybook/reminderCard";
 	import {
 		preferNotesInCalendarEvents,
 		filterExternalCalendarEventsAgainstMeetings,
@@ -240,6 +246,36 @@
 		})();
 	}
 
+	let calendarReminders: DaybookReminder[] = [];
+	let calendarRemindersLoadId = 0;
+
+	async function loadCalendarReminders(): Promise<void> {
+		const id = ++calendarRemindersLoadId;
+		const client = DaybookRemindersClient.fromConnection(daybookConnection(plugin.app, plugin.settings));
+		if (!client || !timerLayers.calendarShowTasks) {
+			calendarReminders = [];
+			return;
+		}
+		try {
+			const rows = await client.reminders({
+				dueFrom: toISODate(startDate),
+				dueTo: toISODate(addDays(startDate, Math.max(dayCount - 1, 0))),
+				status: "open",
+			});
+			if (id === calendarRemindersLoadId) calendarReminders = rows;
+		} catch (e) {
+			console.warn("Fulcrum: couldn't load reminders for the calendar", e);
+			if (id === calendarRemindersLoadId) calendarReminders = [];
+		}
+	}
+
+	$: {
+		void dates;
+		void sRev;
+		void timerLayers.calendarShowTasks;
+		void loadCalendarReminders();
+	}
+
 	/** Unified calendar events (tasks + meetings + optional Bridge calendar events) */
 	$: allCalendarEvents = ((): import("../fulcrum/utils/calendarEvents").CalendarEvent[] => {
 		void timerLayers.calendarShowTasks;
@@ -250,6 +286,7 @@
 		void notesForCalendar;
 		void noteAccentCss;
 		void externalCalendarEvents;
+		void calendarReminders;
 		const out: import("../fulcrum/utils/calendarEvents").CalendarEvent[] = [];
 		if (timerLayers.calendarShowTasks) {
 			for (const t of datedTasks) {
@@ -271,6 +308,18 @@
 						out.push(e);
 					}
 				}
+			}
+		}
+		if (timerLayers.calendarShowTasks) {
+			const byList = projectsByReminderList(plugin.app, plugin.settings, snapshot.projects);
+			for (const r of calendarReminders) {
+				const proj = byList.get(r.list_uuid);
+				if (filterProjectPath && proj?.file.path !== filterProjectPath) continue;
+				const e = reminderToCalendarEvent(
+					r,
+					proj?.color ? resolveProjectAccentCss(proj.color) : "var(--color-blue, #3b82f6)",
+				);
+				if (e) out.push(e);
 			}
 		}
 		if (timerLayers.calendarShowMeetings) {
@@ -347,6 +396,12 @@
 		todayIso,
 	].join("|");
 
+	/** Title lines that fit: 44px per hour, 6px vertical padding, 11px text at 1.25 line height. */
+	function titleLines(durationMinutes: number | null): number {
+		const height = ((durationMinutes ?? 30) / 60) * 44;
+		return Math.max(1, Math.floor((height - 6) / 13.75));
+	}
+
 	function eventsForDate(iso: string): {allDay: CalendarEvent[]; timed: CalendarEvent[]} {
 		return eventsByDate.get(iso) ?? {allDay: [], timed: []};
 	}
@@ -421,6 +476,7 @@
 					: Promise.resolve();
 				await applyCalendarEventToSlot(plugin, event, slot, taskField);
 				await resolved;
+				if (event.kind === "reminder") await loadCalendarReminders();
 				await plugin.vaultIndex.rebuild();
 				if (event.kind === "logged" || event.kind === "planned") {
 					plugin.timer.invalidateQuickStartCachesForIntegration();
@@ -749,6 +805,13 @@
 				{#each dayCols as {date}}
 					{@const iso = toISODate(date)}
 					{@const {timed} = eventsForDate(iso)}
+					{@const lanes = layoutOverlaps(
+						timed.map((t) => ({
+							key: calendarEventKey(t),
+							startMinutes: t.startMinutes ?? 0,
+							durationMinutes: t.durationMinutes,
+						})),
+					)}
 					<div
 						class="fulcrum-calendar__time-grid-day-col"
 						class:fulcrum-calendar__time-grid-day-col--today={iso === todayIso}
@@ -768,6 +831,7 @@
 						</div>
 						<div class="fulcrum-calendar__day-events-overlay">
 							{#each timed as e (calendarEventKey(e))}
+								{@const slot = lanes.get(calendarEventKey(e)) ?? {lane: 0, lanes: 1}}
 								{@const totalMinutes = 24 * 60}
 								{@const topPct = ((e.startMinutes ?? 0) / totalMinutes) * 100}
 								{@const heightPct = ((e.durationMinutes ?? 30) / totalMinutes) * 100}
@@ -782,7 +846,7 @@
 									class="fulcrum-calendar__timed-event fulcrum-calendar__timed-event--{e.kind}"
 									class:fulcrum-calendar__timed-event--ghost={e.isGhostOccurrence}
 									class:fulcrum-calendar__timed-event--past={eventPast}
-									style="top: {topPct}%; height: {heightPct}%;{e.accentCss ? ` --fulcrum-event-accent: ${e.accentCss};` : ""}"
+									style="top: {topPct}%; height: {heightPct}%; left: calc({(slot.lane / slot.lanes) * 100}% + 2px); width: calc({100 / slot.lanes}% - 4px); right: auto; --fulcrum-cal-title-lines: {titleLines(e.durationMinutes)};{e.accentCss ? ` --fulcrum-event-accent: ${e.accentCss};` : ""}"
 									data-fulcrum-calendar-event
 									title="{e.title}{e.location ? ` · ${e.location}` : ""}"
 									draggable="true"
@@ -791,15 +855,7 @@
 									on:click={(ev) => { ev.preventDefault(); e.open(); }}
 									on:contextmenu={(ev) => onTaskEventContextMenu(ev, e)}
 								>
-									<span class="fulcrum-calendar__timed-event-icon" aria-hidden="true">
-										{#if e.kind === "task"}
-											<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-										{:else if e.kind === "note"}
-											<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-										{:else}
-											<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-										{/if}
-									</span>
+									<span class="fulcrum-calendar__timed-event-icon" aria-hidden="true"><CalendarEventIcon event={e} /></span>
 									<span class="fulcrum-calendar__timed-event-title">
 										{e.title}{#if e.location}<span class="fulcrum-calendar__timed-event-location"> · {e.location}</span>{/if}
 									</span>

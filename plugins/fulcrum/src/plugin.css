@@ -2087,7 +2087,9 @@ span.fulcrum-project-related-pill {
 .fulcrum-calendar__timed-event--external,
 .fulcrum-calendar__allday-cell .fulcrum-calendar__event--external {
 	opacity: 0.85;
-	border-style: dashed;
+	border-top-style: dashed;
+	border-right-style: dashed;
+	border-bottom-style: dashed;
 	pointer-events: none;
 }
 
@@ -6797,9 +6799,10 @@ li.task-list-item.fulcrum-task-inline-pill--live a.tag {
 	min-width: 0;
 	overflow: hidden;
 	display: -webkit-box;
-	-webkit-line-clamp: 3;
+	-webkit-line-clamp: var(--fulcrum-cal-title-lines, 1);
 	-webkit-box-orient: vertical;
 	word-break: break-word;
+	white-space: normal;
 }
 
 .fulcrum-calendar__now-line {
@@ -11421,4 +11424,46 @@ a.fulcrum-task-card__reminder-link:hover {
 .fulcrum-dash-reminders {
 	display: contents;
 	list-style: none;
+}
+
+/* Calendar: type icons and tinted events */
+.fulcrum-calendar-kind-icon {
+	display: inline-flex;
+	width: 100%;
+	height: 100%;
+}
+.fulcrum-calendar-kind-icon svg {
+	width: 100%;
+	height: 100%;
+}
+.fulcrum-calendar-kind-icon--reminder {
+	color: var(--color-blue, #3b82f6);
+}
+.fulcrum-calendar-kind-icon--note {
+	color: var(--color-pink, #ec4899);
+}
+
+.fulcrum-calendar__timed-event--external,
+.fulcrum-calendar__timed-event--reminder {
+	background: color-mix(in srgb, var(--fulcrum-event-accent, var(--text-muted)) 16%, var(--background-primary));
+	color: var(--text-normal);
+	--fulcrum-accent-stripe: var(--fulcrum-event-accent, var(--text-muted));
+}
+.fulcrum-calendar__event--external,
+.fulcrum-calendar__event--reminder,
+.fulcrum-calendar__allday-cell .fulcrum-calendar__event--external,
+.fulcrum-calendar__allday-cell .fulcrum-calendar__event--reminder {
+	background: color-mix(in srgb, var(--fulcrum-event-accent, var(--text-muted)) 16%, var(--background-primary));
+	--fulcrum-accent-stripe: var(--fulcrum-event-accent, var(--text-muted));
+}
+.fulcrum-calendar__timed-event--external {
+	border-top-style: solid;
+	border-right-style: solid;
+	border-bottom-style: solid;
+	border-left: none;
+}
+/* Lanes for overlapping events: keep text readable in narrow columns. */
+.fulcrum-calendar__timed-event {
+	min-width: 0;
+	box-shadow: 0 0 0 1px var(--background-primary);
 }

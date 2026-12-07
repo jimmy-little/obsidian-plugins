@@ -15,12 +15,20 @@ import {formatLocalIsoDateTime, localTimestampFromSlot} from "./isoDateTime";
 export type {CalendarDropSlot} from "./calendarDropSlot";
 export {parseDropSlotFromElement, slotStartMinutes} from "./calendarDropSlot";
 
+/** Due value for a reminder dropped on a slot: the plain date for all-day, otherwise that hour as an instant. */
+export function reminderDueForSlot(slot: CalendarDropSlot): string {
+	if (slot.hour == null) return slot.dateIso;
+	const [y, m, d] = slot.dateIso.split("-").map(Number);
+	return new Date(y!, m! - 1, d!, slot.hour, 0, 0, 0).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 export const FULCRUM_CALENDAR_EVENT_MIME = "application/x-fulcrum-calendar-event+json";
 
 export type CalendarEventDragPayload = {
 	kind: CalendarEventKind;
 	task?: {path: string; line: number | null; source: string};
 	meetingPath?: string;
+	reminderUuid?: string;
 	timerNotePath?: string;
 	timerEntryId?: string;
 	planned?: {fromDateIso: string; blockId: string; filePath: string};
@@ -36,6 +44,7 @@ export function calendarEventDragPayload(e: CalendarEvent): string {
 		};
 	}
 	if (e.meeting) payload.meetingPath = e.meeting.file.path;
+	if (e.reminder) payload.reminderUuid = e.reminder.uuid;
 	if (e.timerNotePath && e.timerEntryId) {
 		payload.timerNotePath = e.timerNotePath;
 		payload.timerEntryId = e.timerEntryId;
@@ -65,6 +74,7 @@ export function findCalendarEventByPayload(
 					e.task.source === p.task.source
 				);
 			}
+			if (p.reminderUuid && e.reminder) return e.reminder.uuid === p.reminderUuid;
 			if (p.meetingPath && e.meeting) {
 				return e.meeting.file.path === p.meetingPath;
 			}
@@ -170,6 +180,13 @@ export async function applyCalendarEventToSlot(
 				slot,
 				field,
 			);
+			return;
+		}
+		case "reminder": {
+			if (!event.reminder) return;
+			const bridge = await host.getRemindersBridge();
+			await bridge.update(event.reminder.uuid, {due: reminderDueForSlot(slot)});
+			await bridge.mirrorSync?.().catch(() => undefined);
 			return;
 		}
 		case "meeting": {
