@@ -179,6 +179,15 @@ export class DaybookTimerBackend {
 		this.byPath.set(path, list);
 	}
 
+	/**
+	 * Tell the listener these keys changed as if from another device: used when the change came from
+	 * outside the note's own timer widget (the timer panel), so the widget adopts it instead of assuming
+	 * it already holds it.
+	 */
+	announce(paths: string[]): void {
+		if (paths.length) this.onChange(paths, "remote");
+	}
+
 	/** This device deleted an entry. */
 	deleteEntry(path: string, id: string): void {
 		this.store.remove(id);

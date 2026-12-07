@@ -1512,20 +1512,17 @@ export class TimerModule {
 		return value || null;
 	}
 
+	/**
+	 * What a timer on a note is called when nothing else is set: the note's entry field (`entry`), else its
+	 * `title`, else its file name. Never the project: that's shown beside the entry, not as its name.
+	 */
 	private labelFallbackForNote(filePath: string): string {
 		const file = this.app.vault.getAbstractFileByPath(filePath);
 		if (file instanceof TFile) {
-			const project = this.readFrontmatterScalar(file, this.settings.projectKey);
-			if (project) return project;
 			const entry = this.readFrontmatterScalar(file, this.settings.quickStartEntryKey);
 			if (entry) return entry;
-		}
-		const lastLabeled = this.timeData
-			.get(filePath)
-			?.entries.filter((e) => e.label.trim())
-			.at(-1);
-		if (lastLabeled?.label.trim()) {
-			return lastLabeled.label.trim();
+			const title = this.readFrontmatterScalar(file, "title");
+			if (title) return title;
 		}
 		return this.noteTitleForLabel(filePath);
 	}
@@ -1702,10 +1699,7 @@ export class TimerModule {
 	/** What to call a timer target: a note's title (frontmatter `title`, else file name); a reminder's label. */
 	timerTargetName(key: string, entry?: {label?: string} | null): string {
 		if (isReminderTimerKey(key)) return entry?.label?.trim() || "Reminder";
-		const file = this.app.vault.getAbstractFileByPath(key);
-		const title: unknown = file instanceof TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter?.title : null;
-		if (typeof title === "string" && title.trim()) return title.trim();
-		return file instanceof TFile ? file.basename : key.split("/").pop()?.replace(/\.md$/i, "") ?? key;
+		return this.labelFallbackForNote(key);
 	}
 
 	/**

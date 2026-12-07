@@ -59,6 +59,7 @@ export class TimerControl {
 			tags: [],
 		};
 		this.backend.saveEntry(target.key, entry, target.projectPath);
+		this.backend.announce([target.key]);
 	}
 
 	/** Stop the timer on `key`, or every running timer when no key is given. */
@@ -68,6 +69,7 @@ export class TimerControl {
 			if (key && r.key !== key) continue;
 			const start = r.entry.startTime ?? end;
 			this.backend.saveEntry(r.key, {...r.entry, endTime: Math.max(end, start), duration: Math.max(0, end - start), tags: [...r.entry.tags]});
+			this.backend.announce([r.key]);
 		}
 	}
 
@@ -92,6 +94,38 @@ export class TimerControl {
 		const start = Math.min(this.now(), Math.max(floor, startMs));
 		if (start === entry.startTime) return;
 		this.backend.saveEntry(key, {...entry, startTime: start, tags: [...entry.tags]});
+		this.backend.announce([key]);
+	}
+
+	/** Entries on a target, newest first. */
+	entries(key: string): TimeEntry[] {
+		return [...this.backend.entriesFor(key)].reverse();
+	}
+
+	/**
+	 * Save an edited entry, or a new one (fresh id) added by hand. An end before the start is rejected; no
+	 * end means it's running, which ends any other running timer.
+	 */
+	save(key: string, entry: Omit<TimeEntry, "duration" | "isPaused" | "id"> & {id?: string}): void {
+		if (entry.startTime == null) throw new Error("An entry needs a start time.");
+		if (entry.endTime != null && entry.endTime < entry.startTime) throw new Error("The end is before the start.");
+		if (entry.startTime > this.now()) throw new Error("The start is in the future.");
+		const full: TimeEntry = {
+			id: entry.id || newTimerEntryId(),
+			label: entry.label,
+			startTime: entry.startTime,
+			endTime: entry.endTime,
+			duration: entry.endTime != null ? entry.endTime - entry.startTime : 0,
+			isPaused: false,
+			tags: [...(entry.tags ?? [])],
+		};
+		this.backend.saveEntry(key, full);
+		this.backend.announce([key]);
+	}
+
+	remove(key: string, entryId: string): void {
+		this.backend.deleteEntry(key, entryId);
+		this.backend.announce([key]);
 	}
 
 	/** Targets timed most recently (not the running one), newest first: one-click restarts. */

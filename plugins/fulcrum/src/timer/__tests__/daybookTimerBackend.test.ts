@@ -325,5 +325,17 @@ describe("TimerControl", () => {
 		);
 		expect(c.recent().map((r) => r.label)).toEqual(["two", "one"]);
 	});
-});
 
+	it("save edits or adds entries and rejects bad times; remove deletes", async () => {
+		const {h, c} = await control([row(A, N1, "2026-12-02T08:00:00Z", "2026-12-02T09:00:00Z", "one")], at("2026-12-02T10:00:00Z"));
+		c.save(N1, {id: A, label: "renamed", startTime: at("2026-12-02T08:15:00Z"), endTime: at("2026-12-02T09:00:00Z"), tags: []});
+		expect(c.entries(N1)[0]).toMatchObject({label: "renamed", startTime: at("2026-12-02T08:15:00Z"), duration: 45 * 60_000});
+		c.save("r:ABC", {label: "by hand", startTime: at("2026-12-02T07:00:00Z"), endTime: at("2026-12-02T07:30:00Z"), tags: ["x"]});
+		expect(c.entries("r:ABC")).toHaveLength(1);
+		expect(() => c.save(N1, {label: "", startTime: at("2026-12-02T09:00:00Z"), endTime: at("2026-12-02T08:00:00Z"), tags: []})).toThrow(/before the start/);
+		expect(() => c.save(N1, {label: "", startTime: at("2026-12-02T11:00:00Z"), endTime: null, tags: []})).toThrow(/future/);
+		c.remove(N1, A);
+		expect(c.entries(N1)).toHaveLength(0);
+		expect(h.sources).toContain("remote");
+	});
+});
