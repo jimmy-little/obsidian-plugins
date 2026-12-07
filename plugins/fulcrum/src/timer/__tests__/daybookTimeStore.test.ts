@@ -112,7 +112,9 @@ describe("row/entry mapping", () => {
 			note_path: NOTE,
 			tags: ["work"],
 			source: "fulcrum",
+			project_path: null,
 		});
+		expect(entryToBody(entry(), NOTE, "40 Projects/P.md").project_path).toBe("40 Projects/P.md");
 	});
 
 	it("rejects an entry with no start, and non-UUID ids", () => {

@@ -236,7 +236,12 @@ export class TimerModule {
 				new Notice("Fulcrum: Daybook rejected the API token. Check the secret in Settings → Fulcrum → Time → Daybook.", 12000);
 			}
 		});
-		this.daybook = new DaybookTimerBackend(store, (paths, source) => this.onDaybookEntriesChanged(paths, source));
+		this.daybook = new DaybookTimerBackend(
+			store,
+			(paths, source) => this.onDaybookEntriesChanged(paths, source),
+			Date.now,
+			(path) => this.projectPathForNote(path),
+		);
 		setTimerEntryProvider((path) => this.daybook?.entriesFor(path) ?? []);
 		this.register(() => {
 			setTimerEntryProvider(null);
@@ -1632,6 +1637,24 @@ export class TimerModule {
 		}
 		
 		return null;
+	}
+
+	/**
+	 * The project note a note's time counts toward, from the metadata cache (no file read, so it can run on
+	 * every timer write): a project note counts toward itself, any other note toward the note its project
+	 * field links to. Same answer as {@link resolveProjectLink}, which Daybook's one-time import mirrored.
+	 */
+	projectPathForNote(path: string): string | null {
+		if (this.host.vaultIndex.resolveProjectByPath(path)) return path;
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) return null;
+		const raw: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.projectKey];
+		const first = Array.isArray(raw) ? raw[0] : raw;
+		if (typeof first !== "string" || !first.trim() || this.isQuickStartPlaceholder(first)) return null;
+		const link = first.replace(/\[\[|\]\]/g, "").split("|")[0]!.trim();
+		const dest = this.app.metadataCache.getFirstLinkpathDest(link, file.path);
+		if (!(dest instanceof TFile)) return null;
+		return this.host.vaultIndex.resolveProjectByPath(dest.path)?.file.path ?? dest.path;
 	}
 
 	async resolveProjectLink(
