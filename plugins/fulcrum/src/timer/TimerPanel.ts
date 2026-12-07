@@ -35,6 +35,8 @@ export class TimerPanel {
 
 	mount(container: HTMLElement): void {
 		this.unmount();
+		container.addClass("fulcrum-timer-panel-host");
+		this.cleanups.push(() => container.removeClass("fulcrum-timer-panel-host"));
 		this.root = container.createDiv({cls: "fulcrum-timer-panel"});
 		this.render();
 		const unsub = timerRevision.subscribe(() => this.render());
@@ -74,7 +76,7 @@ export class TimerPanel {
 	// ── Running ──────────────────────────────────────────────────────────────
 
 	private renderRunning(root: HTMLElement, current: ReturnType<TimerControl["current"]>): void {
-		const card = root.createDiv({cls: "fulcrum-timer-panel__card"});
+		const card = root.createDiv({cls: "fulcrum-accent-left-card fulcrum-timer-panel__card"});
 		if (!current) {
 			card.addClass("is-idle");
 			setIcon(card.createSpan({cls: "fulcrum-timer-panel__idle-icon"}), "timer-off");
@@ -145,7 +147,7 @@ export class TimerPanel {
 		const entries = this.control.entries(key).filter((e) => e.startTime != null);
 		const sec = root.createDiv({cls: "fulcrum-timer-panel__section"});
 		const head = sec.createDiv({cls: "fulcrum-timer-panel__heading"});
-		head.createSpan({text: "Entries"});
+		head.createEl("h3", {cls: "fulcrum-timer-panel__title", text: "Entries"});
 		const name = this.name(key, entries[0]);
 		head.createSpan({cls: "fulcrum-timer-panel__heading-target", text: name});
 
@@ -161,7 +163,11 @@ export class TimerPanel {
 		const list = sec.createDiv({cls: "fulcrum-timer-panel__entries"});
 		const shown = this.showAll ? entries : entries.slice(0, ENTRIES_SHOWN);
 		for (const e of shown) {
-			const row = list.createDiv({cls: "fulcrum-timer-panel__entry", attr: {role: "button", tabindex: "0", "aria-label": "Edit entry"}});
+			const row = list.createDiv({
+				cls: "fulcrum-accent-left-card fulcrum-timer-panel__entry",
+				attr: {role: "button", tabindex: "0", "aria-label": "Edit entry"},
+			});
+			this.accent(row, key);
 			if (e.endTime == null) row.addClass("is-running");
 			const main = row.createDiv({cls: "fulcrum-timer-panel__entry-main"});
 			main.createDiv({cls: "fulcrum-timer-panel__entry-label", text: e.label || name});
@@ -199,10 +205,10 @@ export class TimerPanel {
 		const recent = this.control.recent(8);
 		if (!recent.length) return;
 		const sec = root.createDiv({cls: "fulcrum-timer-panel__section"});
-		sec.createDiv({cls: "fulcrum-timer-panel__heading", text: "Recent"});
+		sec.createDiv({cls: "fulcrum-timer-panel__heading"}).createEl("h3", {cls: "fulcrum-timer-panel__title", text: "Recent"});
 		for (const r of recent) {
 			const name = this.name(r.key, {label: r.label});
-			const row = sec.createDiv({cls: "fulcrum-timer-panel__recent-row", attr: {title: "Show entries"}});
+			const row = sec.createDiv({cls: "fulcrum-accent-left-card fulcrum-timer-panel__recent-row", attr: {title: "Show entries"}});
 			if (r.key === focus) row.addClass("is-focused");
 			this.accent(row, r.key);
 			const play = row.createEl("button", {cls: "fulcrum-timer-panel__play", attr: {"aria-label": `Start timer on ${name}`}});
@@ -266,7 +272,9 @@ export class TimerPanel {
 	/** Fulcrum's project accent: the stripe and highlights take the project's color. */
 	private accent(el: HTMLElement, key: string): void {
 		const p = this.project(key);
-		el.style.setProperty("--fulcrum-timer-accent", p?.color ? resolveProjectAccentCss(p.color) : "var(--interactive-accent)");
+		const color = p?.color ? resolveProjectAccentCss(p.color) : "var(--interactive-accent)";
+		el.style.setProperty("--fulcrum-timer-accent", color);
+		el.style.setProperty("--fulcrum-accent-stripe", color);
 	}
 
 	private projectLink(parent: HTMLElement, key: string): void {
