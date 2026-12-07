@@ -11501,7 +11501,6 @@ a.fulcrum-task-card__reminder-link:hover {
 /* Entry and recent rows: compact task cards */
 .fulcrum-timer-panel__entry,
 .fulcrum-timer-panel__recent-row {
-	--fulcrum-accent-stripe-w: 4px;
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;

@@ -25,6 +25,8 @@ const sameList = (a: TimeEntry[] | undefined, b: TimeEntry[] | undefined) => {
 
 export class DaybookTimerBackend {
 	private byPath = new Map<string, TimeEntry[]>();
+	/** Project note per key, as stored on its latest entry that has one (Daybook keeps it per entry). */
+	private projectByKey = new Map<string, string>();
 	private loadedOnce = false;
 	private inflight: Promise<void> | null = null;
 	private lastAttempt = 0;
@@ -44,6 +46,11 @@ export class DaybookTimerBackend {
 	/** Entries on one note, oldest first (empty when none or not loaded yet). */
 	entriesFor(path: string): TimeEntry[] {
 		return this.byPath.get(path) ?? [];
+	}
+
+	/** The project Daybook has for a key's time (latest entry that names one), or null. */
+	storedProject(key: string): string | null {
+		return this.projectByKey.get(key) ?? null;
 	}
 
 	/** Note paths that have at least one entry. */
@@ -67,11 +74,15 @@ export class DaybookTimerBackend {
 			const all = await this.store.listAll();
 			if (!all) return;
 			const grouped = new Map<string, TimeEntry[]>();
-			for (const {notePath, entry} of all) {
+			const projects = new Map<string, {path: string; at: number}>();
+			for (const {notePath, entry, projectPath} of all) {
 				const list = grouped.get(notePath);
 				if (list) list.push(entry);
 				else grouped.set(notePath, [entry]);
+				const at = entry.startTime ?? 0;
+				if (projectPath && at >= (projects.get(notePath)?.at ?? -Infinity)) projects.set(notePath, {path: projectPath, at});
 			}
+			this.projectByKey = new Map([...projects].map(([k, v]) => [k, v.path]));
 			const next = new Map<string, TimeEntry[]>();
 			for (const [path, list] of grouped) {
 				list.sort((a, b) => (a.startTime ?? 0) - (b.startTime ?? 0));
@@ -170,7 +181,9 @@ export class DaybookTimerBackend {
 	}
 
 	private write(path: string, entry: TimeEntry, projectPath?: string | null): void {
-		this.store.put(entry, path, projectPath ?? this.projectFor(path));
+		const project = projectPath ?? this.projectFor(path);
+		if (project) this.projectByKey.set(path, project);
+		this.store.put(entry, path, project);
 		const list = [...this.entriesFor(path)];
 		const i = list.findIndex((e) => e.id === entry.id);
 		if (i >= 0) list[i] = entry;

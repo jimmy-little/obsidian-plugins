@@ -235,17 +235,17 @@ export class DaybookTimeStore {
 	 * Every entry on every note (the whole history is a few hundred rows a year), with unsent edits applied.
 	 * Null when the server can't be reached, so callers keep what they have instead of showing nothing.
 	 */
-	async listAll(): Promise<Array<{notePath: string; entry: TimeEntry}> | null> {
+	async listAll(): Promise<Array<{notePath: string; entry: TimeEntry; projectPath?: string | null}> | null> {
 		const rows = await this.get<DaybookTimeRow[]>(`/v1/time-entries?limit=2000`);
 		if (!rows) return null;
-		const byId = new Map<string, {notePath: string; entry: TimeEntry}>();
+		const byId = new Map<string, {notePath: string; entry: TimeEntry; projectPath?: string | null}>();
 		for (const r of rows) {
 			const key = rowKey(r);
-			if (key) byId.set(r.id, {notePath: key, entry: rowToEntry(r)});
+			if (key) byId.set(r.id, {notePath: key, entry: rowToEntry(r), projectPath: r.project_path ?? null});
 		}
 		for (const op of this.queue) {
 			if (op.kind === "delete") byId.delete(op.id);
-			else byId.set(op.id, {notePath: bodyKey(op.body), entry: this.bodyToEntry(op.id, op.body)});
+			else byId.set(op.id, {notePath: bodyKey(op.body), entry: this.bodyToEntry(op.id, op.body), projectPath: op.body.project_path});
 		}
 		return [...byId.values()];
 	}

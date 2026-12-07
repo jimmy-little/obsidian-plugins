@@ -1693,7 +1693,20 @@ export class TimerModule {
 
 	/** Project note for a timer key: a note's (see projectPathForNote) or a reminder's, if known here. */
 	projectPathForKey(key: string): string | null {
-		return isReminderTimerKey(key) ? this.reminderProjects.get(key) ?? null : this.projectPathForNote(key);
+		const live = isReminderTimerKey(key) ? this.reminderProjects.get(key) ?? null : this.projectPathForNote(key);
+		return live ?? this.daybook?.storedProject(key) ?? null;
+	}
+
+	/** The project's color as Fulcrum shows it on task cards (indexed color, else the note's color field). */
+	projectAccentCss(projectPath: string | null): string | null {
+		if (!projectPath) return null;
+		const indexed = this.host.vaultIndex.resolveProjectByPath(projectPath);
+		if (indexed?.color) return resolveProjectAccentCss(indexed.color);
+		const file = this.app.vault.getAbstractFileByPath(projectPath);
+		if (!(file instanceof TFile)) return null;
+		const field = this.host.settings.projectColorField?.trim() || "color";
+		const raw: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.[field];
+		return raw != null && String(raw).trim() ? resolveProjectAccentCss(String(raw)) : null;
 	}
 
 	/** What to call a timer target: a note's title (frontmatter `title`, else file name); a reminder's label. */

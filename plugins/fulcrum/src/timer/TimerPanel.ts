@@ -10,7 +10,6 @@
 import {MarkdownView, setIcon, TFile} from "obsidian";
 import type {FulcrumHost} from "../fulcrum/pluginBridge";
 import {timerRevision} from "../fulcrum/stores";
-import {resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
 import {isReminderTimerKey, reminderUuidFromKey} from "./daybookTimeStore";
 import {StartTimerModal} from "./StartTimerModal";
 import {TimerEntryModal} from "./TimerEntryModal";
@@ -262,7 +261,7 @@ export class TimerPanel {
 		const path = this.host.timer.projectPathForKey(key);
 		if (!path || path === key) return null;
 		const p = this.host.vaultIndex.resolveProjectByPath(path);
-		return {path, name: p?.name ?? path.split("/").pop()?.replace(/\.md$/i, "") ?? path, color: p?.color ?? null};
+		return {path, name: p?.name ?? path.split("/").pop()?.replace(/\.md$/i, "") ?? path, color: this.host.timer.projectAccentCss(path)};
 	}
 
 	private projectName(key: string): string | null {
@@ -272,7 +271,8 @@ export class TimerPanel {
 	/** Fulcrum's project accent: the stripe and highlights take the project's color. */
 	private accent(el: HTMLElement, key: string): void {
 		const p = this.project(key);
-		const color = p?.color ? resolveProjectAccentCss(p.color) : "var(--interactive-accent)";
+		// A project note timed directly is its own project: color it too.
+		const color = p?.color ?? this.host.timer.projectAccentCss(key) ?? "var(--interactive-accent)";
 		el.style.setProperty("--fulcrum-timer-accent", color);
 		el.style.setProperty("--fulcrum-accent-stripe", color);
 	}
