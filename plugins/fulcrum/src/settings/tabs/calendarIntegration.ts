@@ -37,9 +37,9 @@ async function renderCalendarPickers(
 
 	const forecastIds = parseCalendarIdList(plugin.settings.forecastCalendarIds);
 	renderCalendarIdPicker(host, {
-		sectionTitle: "Horizon calendars",
+		sectionTitle: "Tasks page calendars",
 		sectionDesc:
-			"Events from these calendars appear in the Horizon day agenda. Calendars checked under Calendar view overlay are included too.",
+			"Events from these calendars appear in the Tasks page day agenda. Calendars checked under Calendar view overlay are included too.",
 		rows,
 		selectedIds: forecastIds,
 		onToggle: async (ids) => {
@@ -52,7 +52,7 @@ async function renderCalendarPickers(
 	renderCalendarIdPicker(host, {
 		sectionTitle: "Calendar view overlay",
 		sectionDesc:
-			"Read-only events in the Calendar view (dashed blocks). These calendars also appear in the Horizon agenda when system calendars are enabled.",
+			"Read-only events in the Calendar view (dashed blocks). These calendars also appear in the Tasks page agenda when system calendars are enabled.",
 		rows,
 		selectedIds: overlayIds,
 		onToggle: async (ids) => {

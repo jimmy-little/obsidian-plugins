@@ -8,6 +8,33 @@ export interface DaybookClientConfig {
 	token: string;
 }
 
+/** Obsidian's requestUrl has no timeout, so an unreachable host would hang forever. */
+const REQUEST_TIMEOUT_MS = 10_000;
+
+function withTimeout<T>(p: Promise<T>, what: string): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const t = setTimeout(
+			() =>
+				reject(
+					new DaybookRequestError(
+						`${what} timed out after ${REQUEST_TIMEOUT_MS / 1000}s — is the server running and reachable from this device (VPN/Tailscale)?`,
+					),
+				),
+			REQUEST_TIMEOUT_MS,
+		);
+		p.then(
+			(v) => {
+				clearTimeout(t);
+				resolve(v);
+			},
+			(e) => {
+				clearTimeout(t);
+				reject(e);
+			},
+		);
+	});
+}
+
 export class DaybookConfigError extends Error {}
 export class DaybookRequestError extends Error {
 	constructor(message: string, readonly status?: number) {
@@ -47,13 +74,17 @@ export class DaybookClient {
 		const url = `${this.base()}/v1/timeline/range${qs ? `?${qs}` : ""}`;
 		let res;
 		try {
-			res = await requestUrl({
-				url,
-				method: "GET",
-				headers: {Authorization: `Bearer ${token}`},
-				throw: false,
-			});
+			res = await withTimeout(
+				requestUrl({
+					url,
+					method: "GET",
+					headers: {Authorization: `Bearer ${token}`},
+					throw: false,
+				}),
+				`Daybook request to ${this.base()}`,
+			);
 		} catch (err) {
+			if (err instanceof DaybookRequestError) throw err;
 			throw new DaybookRequestError(
 				`Couldn't reach the Daybook server at ${this.base()}: ${err instanceof Error ? err.message : String(err)}`,
 			);
@@ -67,7 +98,18 @@ export class DaybookClient {
 
 	/** GET /health — no auth required; used by the settings "Test connection" button. */
 	async checkHealth(): Promise<boolean> {
-		const res = await requestUrl({url: `${this.base()}/health`, method: "GET", throw: false});
+		let res;
+		try {
+			res = await withTimeout(
+				requestUrl({url: `${this.base()}/health`, method: "GET", throw: false}),
+				`Daybook health check at ${this.base()}`,
+			);
+		} catch (err) {
+			if (err instanceof DaybookRequestError) throw err;
+			throw new DaybookRequestError(
+				`Couldn't reach the Daybook server at ${this.base()}: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		}
 		return res.status >= 200 && res.status < 300;
 	}
 }

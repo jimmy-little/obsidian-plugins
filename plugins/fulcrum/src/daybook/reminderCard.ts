@@ -24,6 +24,8 @@ export interface ReminderCardContext {
 	showProject: boolean;
 	/** Open a project note (project chip). */
 	openProject?: (project: IndexedProject) => void;
+	/** Dashboard-style compact cards: tighter padding, no notes preview (matches task cards). */
+	compact?: boolean;
 	/** Called after a change was written to Reminders and pushed to Daybook. */
 	onChanged: () => void | Promise<void>;
 }
@@ -88,6 +90,7 @@ export function reminderCard(
 	});
 	if (r.completed) card.addClass("fulcrum-task-card--completed");
 	if (depth > 0) card.addClass("fulcrum-task-card--reminder-subtask");
+	if (ctx.compact) card.addClass("fulcrum-task-card--compact");
 	card.style.setProperty(
 		"--fulcrum-task-border",
 		project?.color ? resolveProjectAccentCss(project.color) : "var(--interactive-accent)",
@@ -154,7 +157,7 @@ export function reminderCard(
 	const chips = content.createDiv({cls: "fulcrum-task-card__metadata"}).createDiv({cls: "fulcrum-task-card__metadata-chips"});
 
 	const kind = chips.createSpan({cls: "fulcrum-task-card__source-kind", attr: {title: "Apple Reminder", "aria-label": "Apple Reminder"}});
-	setIcon(kind.createSpan({cls: "fulcrum-task-card__source-kind-icon", attr: {"aria-hidden": "true"}}), "bell");
+	setIcon(kind.createSpan({cls: "fulcrum-task-card__source-kind-icon", attr: {"aria-hidden": "true"}}), "list-todo");
 
 	const due = reminderDueText(r);
 	if (due.text) {
@@ -192,7 +195,7 @@ export function reminderCard(
 		link.addEventListener("click", (ev) => ev.stopPropagation());
 	}
 
-	if (r.notes?.trim()) {
+	if (r.notes?.trim() && !ctx.compact) {
 		content.createDiv({cls: "fulcrum-task-card__reminder-notes", text: r.notes.trim()});
 	}
 	return card;

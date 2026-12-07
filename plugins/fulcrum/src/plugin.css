@@ -1700,9 +1700,13 @@ span.fulcrum-project-related-pill {
 	pointer-events: none;
 }
 
-.fulcrum-activity-row__preview.markdown-preview-view,
+/* The host itself carries .markdown-preview-view: keep its own padding (it clears the accent stripe). */
 .fulcrum-activity-row__preview .markdown-preview-view {
 	padding: 0;
+}
+
+.fulcrum-activity-row__preview.markdown-preview-view,
+.fulcrum-activity-row__preview .markdown-preview-view {
 	min-height: 0 !important;
 	height: auto !important;
 	max-height: none !important;
@@ -8252,7 +8256,7 @@ button.fulcrum-time-insight__value:hover {
 
 /* ── Review: stacked tracked-time bars (same total = 100% width each) ── */
 .fulcrum-review-charts {
-	max-width: 56rem;
+	width: 100%;
 }
 
 .fulcrum-review-charts__h2 {
@@ -11249,4 +11253,172 @@ a.fulcrum-task-card__reminder-link:hover {
 .fulcrum-today__feed-reminder-kind svg {
 	width: 0.85em;
 	height: 0.85em;
+}
+
+/* ── Dashboard: main column (week + projects) beside a full-height Activity column ── */
+.fulcrum-dash-split {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 1.25rem;
+	align-items: start;
+	margin-top: 0.5rem;
+}
+
+@media (min-width: 1000px) {
+	.fulcrum-dash-split {
+		grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+	}
+}
+
+.fulcrum-dash-split__main,
+.fulcrum-dash-split__side {
+	min-width: 0;
+}
+
+@media (min-width: 1000px) {
+	.fulcrum-dash-split__side {
+		position: sticky;
+		top: 0.5rem;
+		max-height: calc(100vh - 3rem);
+		overflow-y: auto;
+		padding-right: 0.25rem;
+	}
+}
+
+.fulcrum-dash-activity {
+	margin-top: 0;
+}
+
+.fulcrum-dash-projects__head {
+	display: flex;
+	align-items: center;
+	margin-bottom: 0.4rem;
+	font-size: var(--font-ui-large);
+	font-weight: var(--font-semibold);
+}
+
+.fulcrum-dash-projects__toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem 0.5rem;
+	margin-bottom: 0.65rem;
+}
+
+.fulcrum-dash-projects__search {
+	flex: 1 1 11rem;
+	min-width: 8rem;
+}
+
+.fulcrum-dash-projects__pair {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+}
+
+.fulcrum-dash-projects__dir {
+	padding: 0.15rem 0.5rem;
+	line-height: 1.2;
+}
+
+.fulcrum-dash-projects__group {
+	margin-bottom: 0.75rem;
+}
+
+/* Colour-coded type / status pills in Activity rows */
+.fulcrum-activity-chip[data-tone] {
+	--chip-tone: var(--text-muted);
+	color: var(--chip-tone);
+	background: color-mix(in srgb, var(--chip-tone) 18%, transparent);
+	font-weight: 600;
+}
+.fulcrum-activity-chip[data-tone="open"] { --chip-tone: var(--text-muted); }
+.fulcrum-activity-chip[data-tone="blocked"] { --chip-tone: var(--color-red, #e5484d); }
+.fulcrum-activity-chip[data-tone="done"] { --chip-tone: var(--color-green, #30a46c); }
+.fulcrum-activity-chip[data-tone="progress"] { --chip-tone: var(--color-blue, #3e63dd); }
+.fulcrum-activity-chip[data-tone="meeting"] { --chip-tone: var(--color-pink, #d6409f); }
+
+/* Dashboard stat row with seven tiles */
+.fulcrum-hero-row--seven {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 720px) {
+	.fulcrum-hero-row--seven {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}
+
+@media (min-width: 1100px) {
+	.fulcrum-hero-row--seven {
+		grid-template-columns: repeat(7, minmax(0, 1fr));
+	}
+}
+
+.fulcrum-dash-activity__head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.75rem;
+}
+
+.fulcrum-dash-activity__count {
+	font-size: var(--font-ui-small);
+	white-space: nowrap;
+}
+
+/* Reminder vs task note: colored type icon only (blue = Reminder, pink = task note). */
+.fulcrum-task-card--reminder .fulcrum-task-card__source-kind,
+.fulcrum-task-card--task-note .fulcrum-task-card__source-kind {
+	opacity: 1;
+}
+.fulcrum-task-card--reminder .fulcrum-task-card__source-kind {
+	color: var(--color-blue, #3b82f6);
+}
+.fulcrum-task-card--task-note .fulcrum-task-card__source-kind {
+	color: var(--color-pink, #ec4899);
+}
+.fulcrum-reminder-cards--dash {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	margin-top: 0.35rem;
+}
+.fulcrum-reminder-cards--dash:empty {
+	display: none;
+}
+
+/* Tasks page: type icon in front of each row title (pink = task note, blue = reminder). */
+.fulcrum-tasks-row__kind {
+	display: inline-flex;
+	vertical-align: -0.12em;
+	margin-right: 0.3rem;
+	color: var(--text-faint);
+}
+.fulcrum-tasks-row__kind svg {
+	width: 0.95em;
+	height: 0.95em;
+}
+.fulcrum-tasks-row__kind--note {
+	color: var(--color-pink, #ec4899);
+}
+.fulcrum-tasks-row__kind--reminder {
+	color: var(--color-blue, #3b82f6);
+}
+.fulcrum-tasks-row--reminder {
+	cursor: default;
+}
+
+/* Dashboard task sections: two cards per row, tasks and reminders in one grid. */
+.fulcrum-task-agenda-list--halves {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 700px) {
+	.fulcrum-task-agenda-list--halves {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+.fulcrum-dash-reminders {
+	display: contents;
+	list-style: none;
 }

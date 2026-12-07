@@ -5,9 +5,14 @@
 	/** `null` = showing all active projects (no stat-tile filter applied). */
 	export let activeFilter: StatFilterKey | null = null;
 	export let onSelectFilter: (key: StatFilterKey | null) => void;
+	/** Open-task counts shown in the two task tiles (same lists as the sections below). */
+	export let tasksDueToday = 0;
+	export let overdueTasks = 0;
+	/** Scrolls the dashboard to the matching task section. */
+	export let onJumpToTasks: (which: "today" | "overdue") => void = () => {};
 </script>
 
-<div class="fulcrum-hero-row fulcrum-hero-row--hex">
+<div class="fulcrum-hero-row fulcrum-hero-row--seven">
 	<button
 		type="button"
 		class="fulcrum-mega-stat fulcrum-mega-stat--neutral fulcrum-mega-stat--btn"
@@ -65,11 +70,20 @@
 	<button
 		type="button"
 		class="fulcrum-mega-stat fulcrum-mega-stat--neutral fulcrum-mega-stat--btn"
-		class:fulcrum-mega-stat--active={activeFilter === "activityThisWeek"}
-		aria-pressed={activeFilter === "activityThisWeek"}
-		on:click={() => onSelectFilter("activityThisWeek")}
+		title="Jump to today's tasks"
+		on:click={() => onJumpToTasks("today")}
 	>
-		<div class="fulcrum-mega-stat__value">{tiles.activityThisWeekCount}</div>
-		<div class="fulcrum-mega-stat__label">Activity this week</div>
+		<div class="fulcrum-mega-stat__value">{tasksDueToday}</div>
+		<div class="fulcrum-mega-stat__label">Tasks due today</div>
+	</button>
+	<button
+		type="button"
+		class="fulcrum-mega-stat fulcrum-mega-stat--neutral fulcrum-mega-stat--btn"
+		class:fulcrum-mega-stat--warn={overdueTasks > 0}
+		title="Jump to overdue tasks"
+		on:click={() => onJumpToTasks("overdue")}
+	>
+		<div class="fulcrum-mega-stat__value">{overdueTasks}</div>
+		<div class="fulcrum-mega-stat__label">Overdue tasks</div>
 	</button>
 </div>

@@ -1,12 +1,35 @@
 import type {IndexedMeeting} from "../types";
+import {providerTimerEntries, sumEntryMinutesIncludingRunning} from "./timerEntries";
 
 /**
- * Minutes credited for a meeting everywhere in Fulcrum: positive `totalMinutesTracked`
- * (from configured FM field) wins; otherwise indexed `duration`, then start/end datetimes.
+ * Daybook mode: the meeting note's timer entries, or null when there are none (or timers use
+ * frontmatter, where the total is already in `totalMinutesTracked`).
+ */
+function meetingTimerEntries(m: {file?: {path?: string}}) {
+	const entries = m.file?.path ? providerTimerEntries(m.file.path) : null;
+	return entries && entries.length > 0 ? entries : null;
+}
+
+/** Minutes from timers run on the meeting note (Daybook), or null when none were run. */
+export function meetingTimerMinutes(m: {file?: {path?: string}}, nowMs = Date.now()): number | null {
+	const entries = meetingTimerEntries(m);
+	return entries ? sumEntryMinutesIncludingRunning(entries, nowMs) : null;
+}
+
+/**
+ * Minutes credited for a meeting everywhere in Fulcrum. Timers run on the meeting note override the
+ * schedule outright (no merging: the entries are the number, the user adjusts them for accuracy);
+ * otherwise positive `totalMinutesTracked` (configured FM field), then indexed `duration`, then
+ * start/end datetimes.
  */
 export function meetingEffectiveMinutes(
-	m: Pick<IndexedMeeting, "duration" | "totalMinutesTracked" | "date" | "endTime">,
+	m: Pick<IndexedMeeting, "duration" | "totalMinutesTracked" | "date" | "endTime"> & {
+		file?: {path?: string};
+	},
 ): number {
+	const timed = meetingTimerMinutes(m);
+	if (timed != null) return timed;
+
 	const tr = m.totalMinutesTracked;
 	if (tr != null && Number.isFinite(tr) && tr > 0) return tr;
 
@@ -34,7 +57,7 @@ export function meetingHasPositiveTrackedMinutes(
 /** Prefer meeting end/start for horizon windows; fall back to file mtime. */
 export function meetingActivityMs(
 	m: Pick<IndexedMeeting, "date" | "endTime" | "duration" | "totalMinutesTracked"> & {
-		file: {stat: {mtime: number}};
+		file: {path?: string; stat: {mtime: number}};
 	},
 ): number {
 	const endTrim = m.endTime?.trim();

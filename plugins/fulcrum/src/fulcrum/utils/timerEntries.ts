@@ -226,6 +226,24 @@ export function setTimerEntryProvider(provider: ((filePath: string) => TimeEntry
 	entryProvider = provider;
 }
 
+/** Entries held by the Daybook provider for a note, or null when timers use frontmatter (no provider). */
+export function providerTimerEntries(filePath: string): TimeEntry[] | null {
+	return entryProvider && filePath ? entryProvider(filePath) : null;
+}
+
+/** Completed entries plus the elapsed time of any running one, in minutes. */
+export function sumEntryMinutesIncludingRunning(entries: TimeEntry[], nowMs: number): number {
+	let ms = 0;
+	for (const e of entries) {
+		if (e.endTime != null) {
+			ms += e.duration > 0 ? e.duration : Math.max(0, e.endTime - (e.startTime ?? 0));
+		} else if (e.startTime != null) {
+			ms += Math.max(0, nowMs - e.startTime);
+		}
+	}
+	return Math.round(ms / 60000);
+}
+
 /** Read and merge timer entries from all configured frontmatter keys. */
 export function readTimerEntriesFromFm(
 	fm: Record<string, unknown> | undefined,

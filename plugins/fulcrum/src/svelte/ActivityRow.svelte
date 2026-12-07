@@ -4,6 +4,7 @@
 	import type {IndexedTask} from "../fulcrum/types";
 	import {showFulcrumTaskContextMenu} from "../fulcrum/taskContextMenu";
 	import type {ActivityChip} from "../fulcrum/utils/projectActivity";
+	import {statusChipTone, typeChipTone} from "../fulcrum/utils/activityChipTone";
 
 	export let title: string;
 	export let chips: ActivityChip[] = [];
@@ -33,7 +34,8 @@
 	let previewHost: HTMLElement | undefined;
 	let previewRenderChain: Promise<void> = Promise.resolve();
 
-	$: titleSourcePath = hoverPath ?? sourcePath;
+	// Rows without a note path (log entries in aggregated feeds) still render markdown; links resolve vault-wide.
+	$: titleSourcePath = hoverPath ?? sourcePath ?? "";
 	$: titleHasWikilinks = /\[\[[^\]]+\]\]/.test(title);
 	let titleRenderToken = 0;
 	let titleRenderChain: Promise<void> = Promise.resolve();
@@ -90,15 +92,12 @@
 		const t = title;
 		const path = titleSourcePath;
 		const token = ++titleRenderToken;
-		if (path) {
+		{
 			// Serialize renders and drop superseded ones so concurrent runs never append twice.
 			titleRenderChain = titleRenderChain.then(async () => {
 				if (token !== titleRenderToken || !host.isConnected) return;
 				await plugin.renderActivityTitleInline(host, path, t);
 			});
-		} else {
-			host.textContent = t;
-			host.classList.remove("markdown-preview-view");
 		}
 	}
 
@@ -210,7 +209,7 @@
 	<div class="fulcrum-activity-row__body">
 		<div
 			class="fulcrum-activity-row__title"
-			class:fulcrum-activity-row__title--wikilinks={titleHasWikilinks && !!titleSourcePath}
+			class:fulcrum-activity-row__title--wikilinks={titleHasWikilinks}
 			bind:this={titleHost}
 		></div>
 		{#if chips.length > 0}
@@ -225,7 +224,7 @@
 							{c.label}
 						</span>
 					{:else if c.kind === "type"}
-						<span class="fulcrum-activity-chip fulcrum-activity-chip--type">{c.label}</span>
+						<span class="fulcrum-activity-chip fulcrum-activity-chip--type" data-tone={typeChipTone(c.label)}>{c.label}</span>
 					{:else if c.kind === "tag"}
 						<span class="fulcrum-activity-chip fulcrum-activity-chip--tag" data-tag-value={c.label.replace(/^#/, "")}>{c.label}</span>
 					{:else if c.kind === "tracked"}
@@ -236,7 +235,7 @@
 							{c.label}
 						</span>
 					{:else if c.kind === "status"}
-						<span class="fulcrum-activity-chip fulcrum-activity-chip--status">{c.label}</span>
+						<span class="fulcrum-activity-chip fulcrum-activity-chip--status" data-tone={statusChipTone(c.label)}>{c.label}</span>
 					{:else if c.kind === "project"}
 						<span class="fulcrum-activity-chip fulcrum-activity-chip--project">{c.label}</span>
 					{:else if c.kind === "fileTouch"}

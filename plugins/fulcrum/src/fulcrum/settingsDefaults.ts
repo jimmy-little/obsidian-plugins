@@ -360,7 +360,6 @@ export interface FulcrumSettings {
 	 * World clocks: `Label|IANA,Label|IANA`. Empty zone = local time.
 	 * Example: `Washington|America/New_York,Paris|Europe/Paris,HOME|`
 	 */
-	worldClocks: string;
 
 	/** Quick note themes for project page segmented submit (emoji, type, journal). */
 	quickNoteThemes: QuickNoteTheme[];
@@ -587,7 +586,6 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	forecastCalendarIds: "",
 	forecastShowVaultMeetings: true,
 	forecastShowSystemCalendars: true,
-	worldClocks: "Washington|America/New_York,Paris|Europe/Paris,HOME|",
 
 	quickNoteThemes: [...DEFAULT_QUICK_NOTE_THEMES],
 };

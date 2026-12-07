@@ -174,7 +174,7 @@ export function buildDashboardStatTiles(
 }
 
 /** Which stat tile (if any) the Projects grid below is currently filtered to. */
-export type StatFilterKey = "blocked" | "quiet" | "dueSoonOrOverdue" | "needsReview" | "activityThisWeek";
+export type StatFilterKey = "blocked" | "quiet" | "dueSoonOrOverdue" | "needsReview";
 
 export function summaryMatchesStatFilter(s: ProjectHealthSummary, key: StatFilterKey): boolean {
 	switch (key) {
@@ -186,7 +186,5 @@ export function summaryMatchesStatFilter(s: ProjectHealthSummary, key: StatFilte
 			return s.dueStatus === "overdue" || s.dueStatus === "dueSoon";
 		case "needsReview":
 			return s.reviewOverdue;
-		case "activityThisWeek":
-			return s.daysSinceActivity != null && s.daysSinceActivity < 7;
 	}
 }

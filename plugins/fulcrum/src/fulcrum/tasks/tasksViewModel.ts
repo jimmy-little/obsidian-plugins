@@ -1,6 +1,8 @@
 import type {FulcrumSettings} from "../settingsDefaults";
 import type {AtomicNoteRow, IndexedMeeting, IndexedPlannerEvent, IndexedTask, IndexSnapshot} from "../types";
 import {parseDateTime} from "../utils/dateTimeParse";
+import type {DaybookReminder} from "../../daybook/reminders";
+import {reminderStartMinutes} from "./reminderDrop";
 import {
 	filterForecastCalendarsAgainstMeetings,
 	filterForecastCalendarsAgainstNotes,
@@ -87,6 +89,12 @@ export type TasksViewItem =
 			note: AtomicNoteRow;
 			dateIso: string;
 			startMinutes: number | null;
+	  }
+	| {
+			kind: "reminder";
+			reminder: DaybookReminder;
+			dateIso: string;
+			startMinutes: number | null;
 	  };
 
 export type TasksViewSection = {
@@ -123,6 +131,8 @@ export type BuildTasksViewSectionsOptions = {
 	meetings?: IndexedMeeting[];
 	calendarEvents?: ForecastCalendarRow[];
 	notes?: AtomicNoteRow[];
+	/** Open Apple Reminders (Daybook mirror), placed by due date. */
+	reminders?: DaybookReminder[];
 };
 
 export type TasksViewDayEntry = {
@@ -296,7 +306,8 @@ function bucketTaskByPrimaryDate(
 
 type TimedSortEntry = {
 	startMinutes: number;
-	kind: "meeting" | "calendar" | "task" | "note";
+	kind: "meeting" | "calendar" | "task" | "note" | "reminder";
+	reminder?: DaybookReminder;
 	entry?: TasksViewDayEntry;
 	meeting?: IndexedMeeting;
 	calendar?: ForecastCalendarRow;
@@ -310,6 +321,7 @@ export function mergeDayItems(
 	calendars: ForecastCalendarRow[],
 	settings: FulcrumSettings,
 	notes: AtomicNoteRow[] = [],
+	reminders: DaybookReminder[] = [],
 ): TasksViewItem[] {
 	const sortBy = settings.taskSidebarSortBy;
 	const sortDir = settings.taskSidebarSortDir;
@@ -323,6 +335,12 @@ export function mergeDayItems(
 		const mins = taskStartMinutesForEntry(entry);
 		if (mins != null) timed.push({startMinutes: mins, kind: "task", entry});
 		else untimedEntries.push(entry);
+	}
+	const untimedReminders: DaybookReminder[] = [];
+	for (const r of reminders) {
+		const mins = reminderStartMinutes(r);
+		if (mins != null) timed.push({startMinutes: mins, kind: "reminder", reminder: r});
+		else untimedReminders.push(r);
 	}
 	for (const n of notes) {
 		const mins = noteStartMinutes(n);
@@ -347,6 +365,7 @@ export function mergeDayItems(
 		meeting: 1,
 		calendar: 2,
 		task: 3,
+		reminder: 4,
 	};
 	timed.sort((a, b) => {
 		if (a.startMinutes !== b.startMinutes) return a.startMinutes - b.startMinutes;
@@ -387,6 +406,13 @@ export function mergeDayItems(
 			});
 		} else if (e.kind === "calendar" && e.calendar) {
 			items.push({kind: "calendar", ...e.calendar});
+		} else if (e.kind === "reminder" && e.reminder) {
+			items.push({
+				kind: "reminder",
+				reminder: e.reminder,
+				dateIso: e.reminder.due_date ?? "",
+				startMinutes: e.startMinutes,
+			});
 		}
 	}
 	for (const n of untimedNotes) {
@@ -416,7 +442,39 @@ export function mergeDayItems(
 			isGhostOccurrence: entry.isGhostOccurrence,
 		});
 	}
+	for (const r of untimedReminders) {
+		items.push({kind: "reminder", reminder: r, dateIso: r.due_date ?? "", startMinutes: null});
+	}
 	return items;
+}
+
+function bucketRemindersByDay(
+	reminders: DaybookReminder[],
+	today: string,
+	dayKeys: Set<string>,
+): {pastDue: DaybookReminder[]; inWindow: Map<string, DaybookReminder[]>; beyond: DaybookReminder[]} {
+	const pastDue: DaybookReminder[] = [];
+	const inWindow = new Map<string, DaybookReminder[]>();
+	const beyond: DaybookReminder[] = [];
+	for (const r of reminders) {
+		if (r.completed || !r.due_date) continue;
+		if (r.due_date < today) pastDue.push(r);
+		else if (dayKeys.has(r.due_date)) {
+			const cur = inWindow.get(r.due_date) ?? [];
+			cur.push(r);
+			inWindow.set(r.due_date, cur);
+		} else beyond.push(r);
+	}
+	return {pastDue, inWindow, beyond};
+}
+
+function reminderItems(rs: DaybookReminder[]): TasksViewItem[] {
+	return rs.map((r) => ({
+		kind: "reminder" as const,
+		reminder: r,
+		dateIso: r.due_date ?? "",
+		startMinutes: reminderStartMinutes(r),
+	}));
 }
 
 function bucketMeetingsByDay(
@@ -636,17 +694,18 @@ export function buildDaySections(
 		dayKeys,
 	);
 	const {inWindow: notesByDay, beyond: notesBeyond} = bucketNotesByDay(notes, today, dayKeys);
+	const remindersBucket = bucketRemindersByDay(options?.reminders ?? [], today, dayKeys);
 
 	const sections: TasksViewSection[] = [];
 
-	if (pastDue.length > 0) {
+	if (pastDue.length > 0 || remindersBucket.pastDue.length > 0) {
 		const sorted = sortDayEntries(pastDue, sortBy, sortDir);
 		const sortedTasks = sorted.map((e) => e.task);
 		sections.push({
 			key: PAST_DUE_KEY,
 			label: "Past due",
 			tasks: sortedTasks,
-			items: entriesToItems(sorted),
+			items: [...entriesToItems(sorted), ...reminderItems(remindersBucket.pastDue)],
 			dropDateIso: addDaysIso(today, -1),
 			defaultExpanded: true,
 		});
@@ -660,7 +719,14 @@ export function buildDaySections(
 		const dayNotes = notesByDay.get(iso) ?? [];
 		const sorted = sortDayEntries(list, sortBy, sortDir);
 		const sortedTasks = sorted.map((e) => e.task);
-		const items = mergeDayItems(sorted, dayMeetings, dayCalendars, settings, dayNotes);
+		const items = mergeDayItems(
+			sorted,
+			dayMeetings,
+			dayCalendars,
+			settings,
+			dayNotes,
+			remindersBucket.inWindow.get(iso) ?? [],
+		);
 		if (items.length === 0 && i > 0) continue;
 		sections.push({
 			key: iso,
@@ -680,6 +746,7 @@ export function buildDaySections(
 		calendarsBeyond,
 		settings,
 		notesBeyond,
+		remindersBucket.beyond,
 	);
 	if (futureItems.length > 0) {
 		sections.push({
@@ -945,6 +1012,9 @@ export function tasksViewItemKey(item: TasksViewItem): string {
 	}
 	if (item.kind === "note") {
 		return `note:${item.note.file.path}`;
+	}
+	if (item.kind === "reminder") {
+		return `reminder:${item.reminder.uuid}`;
 	}
 	return `calendar:${item.eventId}`;
 }

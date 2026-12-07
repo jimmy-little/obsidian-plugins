@@ -48,6 +48,7 @@ export function renderDaybookTab(ctx: SettingsContext): void {
 	new Setting(containerEl).setName("Test connection").addButton((b) =>
 		b.setButtonText("Test").onClick(async () => {
 			b.setDisabled(true);
+			b.setButtonText("Testing…");
 			try {
 				const conn = daybookConnection(plugin.app, plugin.settings);
 				if (!conn) {
@@ -64,6 +65,7 @@ export function renderDaybookTab(ctx: SettingsContext): void {
 			} catch (err) {
 				new Notice(err instanceof Error ? err.message : String(err));
 			} finally {
+				b.setButtonText("Test");
 				b.setDisabled(false);
 			}
 		}),

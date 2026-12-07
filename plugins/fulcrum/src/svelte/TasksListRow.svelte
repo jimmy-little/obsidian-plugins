@@ -160,9 +160,13 @@
 	{#each columns as col (col)}
 		{#if col === "title"}
 			<span class="fulcrum-tasks-row__title" title={displayTitle}>
-				{#if task.source === "inline"}
-					<span class="fulcrum-tasks-row__inline-mark" aria-hidden="true">▸</span>
-				{/if}
+				<span
+					class="fulcrum-tasks-row__kind"
+					class:fulcrum-tasks-row__kind--note={task.source !== "inline"}
+					title={task.source === "inline" ? "Inline task" : "Task note"}
+					use:bindStatusIcon={task.source === "inline" ? "list-todo" : "file-check"}
+					aria-hidden="true"
+				></span>
 				{displayTitle}
 				{#if showRecur}
 					<span class="fulcrum-tasks-row__recur" title="Recurring">↻</span>

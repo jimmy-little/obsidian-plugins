@@ -59,7 +59,26 @@
 		}
 	}
 
-	let leftCollapsed = false;
+	// The dashboard wants the width: its project-list sidebar starts collapsed and goes back to how you had it
+	// when you leave. (Shell modes swap via $set, so this has to react to mainMode, not just run at mount.)
+	let leftCollapsed = mainMode === "dashboard";
+	let collapsedBeforeDashboard: boolean | null = mainMode === "dashboard" ? false : null;
+	let previousMainMode = mainMode;
+
+	function onMainModeChange(from: typeof mainMode, to: typeof mainMode): void {
+		if (to === "dashboard" && from !== "dashboard") {
+			collapsedBeforeDashboard = leftCollapsed;
+			leftCollapsed = true;
+		} else if (from === "dashboard" && to !== "dashboard" && collapsedBeforeDashboard !== null) {
+			leftCollapsed = collapsedBeforeDashboard;
+			collapsedBeforeDashboard = null;
+		}
+	}
+
+	$: if (mainMode !== previousMainMode) {
+		onMainModeChange(previousMainMode, mainMode);
+		previousMainMode = mainMode;
+	}
 	let pmEl: HTMLDivElement | null = null;
 	let leftWidthPx: number | null = readStoredLeftWidth();
 	let homeBtnEl: HTMLButtonElement | null = null;
@@ -85,7 +104,7 @@
 		setIcon(homeBtnEl, landingPage === "dashboard" ? "layout-dashboard" : "sun");
 	}
 	$: if (tasksBtnEl && plugin) {
-		setIcon(tasksBtnEl, "sunrise");
+		setIcon(tasksBtnEl, "list-checks");
 	}
 	$: if (kanbanBtnEl && plugin) {
 		setIcon(kanbanBtnEl, "columns-3");
@@ -231,8 +250,8 @@
 					type="button"
 					class="fulcrum-pm__glyph-btn clickable-icon"
 					class:fulcrum-pm__glyph-btn--active={mainMode === "tasks"}
-					aria-label="Horizon"
-					title="Horizon"
+					aria-label="Tasks"
+					title="Tasks"
 					bind:this={tasksBtnEl}
 					on:click={onSelectTasks}
 				></button>

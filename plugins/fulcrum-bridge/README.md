@@ -153,6 +153,7 @@ Forecast calendar IDs and Calendar view overlay IDs are **independent**.
 | POST | `/reminders/:id/reopen` | Mark incomplete (404 if missing) |
 | PATCH | `/reminders/:id` | Update title/due/completed/notes/listId (404 if missing) |
 | DELETE | `/reminders/:id` | Delete reminder (404 if missing) |
+| POST | `/groups/ensure` | `{ "group", "list" }` — create the Reminders group if missing and put the list in it (via remctl) |
 | GET | `/calendars` | `{ "calendars": [...] }` |
 | GET | `/events?from=&to=&calendarId=` | Calendar events in range |
 

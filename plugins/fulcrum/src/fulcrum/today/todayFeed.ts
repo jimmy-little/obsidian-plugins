@@ -9,7 +9,7 @@ import {occurrenceScheduledIso} from "../tasks/horizonRecurringOccurrences";
 import {isoDateOnly} from "../recurrence/recurrenceEngine";
 import {taskDisplayTitle} from "../utils/inlineTasks";
 import {parseDateTime} from "../utils/dateTimeParse";
-import {meetingEffectiveMinutes} from "../utils/meetingEffectiveMinutes";
+import {meetingEffectiveMinutes, meetingTimerMinutes} from "../utils/meetingEffectiveMinutes";
 import type {JiraActivityItem} from "../jira/jiraTypes";
 import type {DaybookReminder} from "../../daybook/reminders";
 import {jiraActivityFeedItem as jiraActivityFeedRow} from "../jira/jiraFeedItem";
@@ -359,7 +359,7 @@ export function buildTodayFeed(params: {
 			startMinutes: timing.startMinutes,
 			durationMinutes: timing.durationMinutes,
 			explicitDurationMinutes: meetingExplicitDuration(m),
-			trackedMinutes: positiveMinutes(m.totalMinutesTracked),
+			trackedMinutes: positiveMinutes(meetingTimerMinutes(m) ?? m.totalMinutesTracked),
 			subtitle: fileDisplayName(m.projectFile),
 			meeting: m,
 			filePath: m.file.path,

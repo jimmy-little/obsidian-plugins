@@ -221,7 +221,10 @@ export function buildTimeTrackedModel(
 			}
 		}
 
+		// A meeting note can also be an atomic note; its time is already credited as a meeting above.
+		const meetingPaths = new Set(r.meetings.map((m) => m.file.path));
 		for (const n of r.atomicNotes) {
+			if (meetingPaths.has(n.file.path)) continue;
 			const fm = app.metadataCache.getFileCache(n.file)?.frontmatter as
 				| Record<string, unknown>
 				| undefined;

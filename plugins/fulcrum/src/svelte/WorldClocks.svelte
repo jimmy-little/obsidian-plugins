@@ -4,11 +4,12 @@
 	import {
 		formatClockTimeInZone,
 		isDaytimeInTimeZone,
-		parseWorldClockSettings,
 		sortWorldClocksByLocalTime,
 	} from "../fulcrum/utils/worldClocks";
+	import {parseWorldClocks} from "../fulcrum/today/worldClocks";
 
-	export let plugin: {settings: {worldClocks: string}};
+	/** Shares the Today view's World clocks setting (Label|IANA zone, one per line). */
+	export let plugin: {settings: {todayWorldClocks: string}};
 
 	let now = new Date();
 	onMount(() => {
@@ -19,7 +20,7 @@
 	});
 
 	$: clocks = (void $settingsRevision,
-		sortWorldClocksByLocalTime(parseWorldClockSettings(plugin.settings.worldClocks), now));
+		sortWorldClocksByLocalTime(parseWorldClocks(plugin.settings.todayWorldClocks), now));
 </script>
 
 <div class="fulcrum-world-clocks" aria-label="World clocks">

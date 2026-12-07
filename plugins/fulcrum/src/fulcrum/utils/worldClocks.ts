@@ -43,7 +43,7 @@ export type WorldClockZone = {
 
 export function parseWorldClockSettings(raw: string): WorldClockZone[] {
 	const rows = raw
-		.split(",")
+		.split(/[,\r\n]+/)
 		.map((s) => s.trim())
 		.filter(Boolean)
 		.map((part) => {
@@ -94,13 +94,39 @@ export function minutesInTimeZone(now: Date, timeZone: string | null): number {
 	}
 }
 
-/** Earliest local clock time first; stable by label. */
+/** Offset from UTC in minutes for a zone at `now` (DST-aware); null zone = this device's local zone. */
+export function utcOffsetMinutes(now: Date, timeZone: string | null): number {
+	if (!timeZone) return -now.getTimezoneOffset();
+	try {
+		const parts = new Intl.DateTimeFormat("en-US", {
+			timeZone,
+			hourCycle: "h23",
+			year: "numeric",
+			month: "numeric",
+			day: "numeric",
+			hour: "numeric",
+			minute: "numeric",
+			second: "numeric",
+		}).formatToParts(now);
+		const n = (type: string): number => Number(parts.find((p) => p.type === type)?.value);
+		const asUtc = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
+		const real = Math.floor(now.getTime() / 1000) * 1000;
+		return Math.round((asUtc - real) / 60000);
+	} catch {
+		return -now.getTimezoneOffset();
+	}
+}
+
+/**
+ * West to east: ordered by UTC offset, not by the clock reading, so a zone that has already rolled
+ * past midnight (Paris at 00:30 while it's evening in the US) never jumps to the front. Ties by label.
+ */
 export function sortWorldClocksByLocalTime<T extends {label: string; timeZone: string | null}>(
 	clocks: T[],
 	now: Date,
 ): T[] {
 	return [...clocks].sort((a, b) => {
-		const diff = minutesInTimeZone(now, a.timeZone) - minutesInTimeZone(now, b.timeZone);
+		const diff = utcOffsetMinutes(now, a.timeZone) - utcOffsetMinutes(now, b.timeZone);
 		if (diff !== 0) return diff;
 		return a.label.localeCompare(b.label);
 	});

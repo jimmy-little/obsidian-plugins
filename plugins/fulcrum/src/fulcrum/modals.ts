@@ -2342,7 +2342,7 @@ export class TasksForecastSettingsModal extends Modal {
 	onOpen(): void {
 		const {contentEl} = this;
 		contentEl.empty();
-		contentEl.createEl("h2", {text: "Horizon display"});
+		contentEl.createEl("h2", {text: "Tasks display"});
 
 		new Setting(contentEl)
 			.setName("Show vault meeting notes")
@@ -2364,7 +2364,7 @@ export class TasksForecastSettingsModal extends Modal {
 
 		contentEl.createEl("p", {
 			cls: "fulcrum-settings-lead",
-			text: "Calendars to show in Horizon. Includes calendars checked under Settings → Integrations → Calendar integration (Horizon and overlay lists).",
+			text: "Calendars to show on the Tasks page. Includes calendars checked under Settings → Integrations → Calendar integration (Tasks-page and overlay lists).",
 		});
 
 		void this.loadCalendars(contentEl);

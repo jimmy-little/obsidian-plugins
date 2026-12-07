@@ -255,6 +255,22 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			}),
 		);
 
+		// The dashboard wants the width: close Obsidian's left sidebar whenever it becomes the active tab
+		// (opened, switched to, or restored on startup), unless the dashboard itself lives in that sidebar.
+		const collapseSidebarForDashboard = (leaf: WorkspaceLeaf | null): void => {
+			const ws = this.app.workspace;
+			const view = leaf?.view;
+			const isDashboard =
+				view instanceof DashboardView ||
+				(view instanceof ProjectManagerView && view.mainMode === "dashboard");
+			if (!isDashboard || !leaf || leaf.getRoot() === ws.leftSplit) return;
+			if (!ws.leftSplit.collapsed) ws.leftSplit.collapse();
+		};
+		this.registerEvent(this.app.workspace.on("active-leaf-change", collapseSidebarForDashboard));
+		this.app.workspace.onLayoutReady(() => {
+			collapseSidebarForDashboard(this.app.workspace.getMostRecentLeaf());
+		});
+
 		this.app.workspace.onLayoutReady(() => {
 			this.whenMetadataCacheReady(() => {
 				void (async () => {
@@ -900,9 +916,22 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (typeof merged.forecastShowSystemCalendars !== "boolean") {
 			merged.forecastShowSystemCalendars = DEFAULT_SETTINGS.forecastShowSystemCalendars;
 		}
-		if (typeof merged.worldClocks !== "string") {
-			merged.worldClocks = DEFAULT_SETTINGS.worldClocks;
+		// The Dashboard used its own comma-separated `worldClocks`; it now shares Today's list. Carry a
+		// customised old value over once (unless Today's list was already edited), then drop it.
+		const legacyClocks = (merged as Record<string, unknown>).worldClocks;
+		if (
+			typeof legacyClocks === "string" &&
+			legacyClocks.trim() &&
+			legacyClocks.trim() !== "Washington|America/New_York,Paris|Europe/Paris,HOME|" &&
+			typeof loaded.todayWorldClocks !== "string"
+		) {
+			merged.todayWorldClocks = legacyClocks
+				.split(/[,\r\n]+/)
+				.map((l) => l.trim())
+				.filter((l) => l && !l.endsWith("|"))
+				.join("\n");
 		}
+		delete (merged as Record<string, unknown>).worldClocks;
 		delete (merged as Record<string, unknown>).conduitSyncOverrides;
 		// Removed integrations: OmniFocus, and the two-way Reminders ↔ TaskNotes sync (Reminders now come
 		// from Daybook's mirror). Drop their saved settings.

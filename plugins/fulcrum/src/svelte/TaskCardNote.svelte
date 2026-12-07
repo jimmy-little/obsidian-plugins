@@ -249,28 +249,14 @@
 				<div class="fulcrum-task-card__metadata-chips">
 					<span
 						class="fulcrum-task-card__source-kind"
-						title={inProgress ? "In progress" : blocked ? "Blocked" : sourceKindTitle}
-						aria-label={inProgress ? "In progress" : blocked ? "Blocked" : sourceKindTitle}
+						title={sourceKindTitle}
+						aria-label={sourceKindTitle}
 					>
-						{#if inProgress}
-							<span
-								class="fulcrum-task-card__source-kind-icon"
-								use:bindStatusIcon={"circle-arrow-right"}
-								aria-hidden="true"
-							></span>
-						{:else if blocked}
-							<span
-								class="fulcrum-task-card__source-kind-icon"
-								use:bindStatusIcon={"circle-alert"}
-								aria-hidden="true"
-							></span>
-						{:else}
-							<span
-								class="fulcrum-task-card__source-kind-icon"
-								use:bindSourceKindIcon={task.source}
-								aria-hidden="true"
-							></span>
-						{/if}
+						<span
+							class="fulcrum-task-card__source-kind-icon"
+							use:bindSourceKindIcon={task.source}
+							aria-hidden="true"
+						></span>
 					</span>
 					{#if showDue}
 							<span

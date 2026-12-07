@@ -1,5 +1,9 @@
 <script lang="ts">
-	import {onMount} from "svelte";
+	import {onDestroy, onMount} from "svelte";
+	import {Platform} from "obsidian";
+	import {daybookConnection} from "../daybook/connection";
+	import {DaybookRemindersClient, type DaybookReminder} from "../daybook/reminders";
+	import type {RemindersBridge} from "../conduit/remindersBridge";
 	import type {WorkspaceLeaf} from "obsidian";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {TasksViewGroupBy, TasksViewColumnId} from "../fulcrum/settingsDefaults";
@@ -69,6 +73,50 @@
 	function openForecastSettings(): void {
 		new TasksForecastSettingsModal(plugin.app, plugin, () => void refreshForecastCalendars()).open();
 	}
+
+	let reminders: DaybookReminder[] = [];
+	let reminderBridge: RemindersBridge | null = null;
+	let remindersLoadId = 0;
+	let remindersError = "";
+	let remindersTimer: number | undefined;
+
+	async function loadReminders(): Promise<void> {
+		const id = ++remindersLoadId;
+		const client = DaybookRemindersClient.fromConnection(daybookConnection(plugin.app, plugin.settings));
+		if (!client) {
+			reminders = [];
+			return;
+		}
+		try {
+			const rows = await client.reminders({status: "open"});
+			if (id === remindersLoadId) {
+				reminders = rows;
+				remindersError = "";
+			}
+		} catch (e) {
+			console.warn("Fulcrum: couldn't load reminders for the Tasks page", e);
+			if (id === remindersLoadId) {
+				reminders = [];
+				remindersError = e instanceof Error ? e.message : String(e);
+			}
+		}
+	}
+
+	onMount(() => {
+		if (Platform.isDesktopApp && plugin.settings.conduitEnabled) {
+			void plugin
+				.getRemindersBridge()
+				.then((b) => {
+					reminderBridge = b;
+				})
+				.catch(() => undefined);
+		}
+		void loadReminders();
+		remindersTimer = window.setInterval(() => void loadReminders(), 60_000);
+	});
+	onDestroy(() => {
+		if (remindersTimer !== undefined) window.clearInterval(remindersTimer);
+	});
 
 	onMount(() => {
 		if (inspectorWidthPx != null) return;
@@ -166,7 +214,7 @@
 
 <div bind:this={rootEl} class="fulcrum-tasks-main">
 	<header class="fulcrum-pm__main-head fulcrum-tasks-main__head">
-		<h1 class="fulcrum-pm__main-title">Horizon</h1>
+		<h1 class="fulcrum-pm__main-title">Tasks</h1>
 		<label class="fulcrum-tasks-main__group-by">
 			<span class="fulcrum-muted">Group</span>
 			<select
@@ -193,6 +241,9 @@
 				<WorldClocks {plugin} />
 				<TasksWeekStrip {plugin} />
 			</div>
+			{#if remindersError}
+				<p class="fulcrum-muted">Reminders unavailable: {remindersError}</p>
+			{/if}
 			<TasksCenterList
 				{plugin}
 				{groupBy}
@@ -200,6 +251,9 @@
 				{hoverParentLeaf}
 				{forecastCalendarRows}
 				{horizonNotes}
+				{reminders}
+				{reminderBridge}
+				onRemindersChanged={loadReminders}
 			/>
 		</div>
 

@@ -3,7 +3,7 @@
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 
 	export let plugin: FulcrumHost;
-	/** When true, show gear for Horizon calendar/meeting settings. */
+	/** When true, show gear for Tasks-page calendar/meeting settings. */
 	export let showHorizonSettings = false;
 	export let onHorizonSettings: (() => void) | undefined = undefined;
 
@@ -23,8 +23,8 @@
 		<button
 			type="button"
 			class="fulcrum-leaf-toolbar__settings clickable-icon"
-			aria-label="Horizon display settings"
-			title="Horizon display settings"
+			aria-label="Tasks display settings"
+			title="Tasks display settings"
 			bind:this={settingsBtn}
 			on:click={() => onHorizonSettings?.()}
 		></button>

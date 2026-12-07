@@ -18,6 +18,10 @@
 	import {preferLightForegroundOnAccentCss, resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
 	import {loadActivityFeedPreviews} from "../fulcrum/loadActivityFeedPreviews";
 	import ActivityRow from "./ActivityRow.svelte";
+	import ProjectHealthGrid from "./ProjectHealthGrid.svelte";
+	import {buildProjectHealthSummaries, type ProjectHealthSummary} from "../fulcrum/utils/dashboardProjectHealth";
+	import {bucketReviewDueProjects, workWeekEndIso} from "../fulcrum/utils/reviewDueProjects";
+	import {todayLocalISODate} from "../fulcrum/utils/dates";
 	import FulcrumSegmentGroup from "./shared/FulcrumSegmentGroup.svelte";
 
 	export let plugin: FulcrumHost;
@@ -92,6 +96,12 @@
 	});
 
 	let rows: WeeklyReviewRow[] = [];
+	let reviewSummaries: ProjectHealthSummary[] = [];
+	$: reviewBuckets = bucketReviewDueProjects(
+		reviewSummaries,
+		todayLocalISODate(),
+		workWeekEndIso(new Date()),
+	);
 	let trackedStack: ReviewTrackedStack = {
 		totalMinutes: 0,
 		byProject: [],
@@ -148,6 +158,7 @@
 				maxRows: WEEKLY_REVIEW_MAX_ROWS,
 				areaAccentByPath,
 			});
+			reviewSummaries = buildProjectHealthSummaries(valid, plugin.settings);
 			rows = built.rows;
 			metrics = built.metrics;
 			trackedStack = built.trackedStack;
@@ -447,7 +458,35 @@
 	{/if}
 </section>
 
-<section class="fulcrum-section">
+<div class="fulcrum-dash-split">
+	<div class="fulcrum-dash-split__main">
+		<section class="fulcrum-section fulcrum-review-due" aria-label="Projects due for review">
+			<h2 class="fulcrum-weekly-review__feed-title">
+				Past review date
+				<span class="fulcrum-muted">({reviewBuckets.overdue.length})</span>
+			</h2>
+			<ProjectHealthGrid
+				{plugin}
+				{hoverParentLeaf}
+				healthSummaries={reviewBuckets.overdue}
+				emptyMessage="No projects are past their review date."
+			/>
+		</section>
+		<section class="fulcrum-section fulcrum-review-due" aria-label="Reviews due this work week">
+			<h2 class="fulcrum-weekly-review__feed-title">
+				Review due this week
+				<span class="fulcrum-muted">({reviewBuckets.thisWeek.length})</span>
+			</h2>
+			<ProjectHealthGrid
+				{plugin}
+				{hoverParentLeaf}
+				healthSummaries={reviewBuckets.thisWeek}
+				emptyMessage="No reviews due this work week."
+			/>
+		</section>
+	</div>
+	<aside class="fulcrum-dash-split__side" aria-label="Activity">
+<section class="fulcrum-section fulcrum-dash-activity">
 	<h2 class="fulcrum-weekly-review__feed-title">Activity</h2>
 	{#if rows.length === 0}
 		<p class="fulcrum-muted">Nothing in this period for the current filters.</p>
@@ -573,3 +612,5 @@
 		</p>
 	{/if}
 </section>
+	</aside>
+</div>

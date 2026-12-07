@@ -1,6 +1,11 @@
 <script lang="ts">
 	import type {WorkspaceLeaf} from "obsidian";
-	import {Menu} from "obsidian";
+	import {Menu, Platform} from "obsidian";
+	import {onDestroy, onMount} from "svelte";
+	import {daybookConnection} from "../daybook/connection";
+	import {DaybookRemindersClient, type DaybookReminder} from "../daybook/reminders";
+	import {projectsByReminderList, renderReminderCards} from "../daybook/reminderCard";
+	import type {RemindersBridge} from "../conduit/remindersBridge";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {IndexedMeeting} from "../fulcrum/types";
 	import {areaFilterState, indexRevision, settingsRevision, calendarTaskDragActive, setCalendarTaskDragActive} from "../fulcrum/stores";
@@ -68,7 +73,7 @@
 	import CalendarEventChip from "./CalendarEventChip.svelte";
 	import {loadActivityFeedPreviews} from "../fulcrum/loadActivityFeedPreviews";
 	import DashboardActivityFeed from "./DashboardActivityFeed.svelte";
-	import ProjectHealthGrid from "./ProjectHealthGrid.svelte";
+	import DashboardProjectsSection from "./DashboardProjectsSection.svelte";
 	import TaskSectionHead from "./TaskSectionHead.svelte";
 	import GanttMain from "./GanttMain.svelte";
 	import FulcrumDateNavToolbar from "./shared/FulcrumDateNavToolbar.svelte";
@@ -185,6 +190,78 @@
 
 	$: pastDueTasks = overdueTasks;
 
+	// Apple Reminders (Daybook mirror): open ones due today / before today, shown next to task notes.
+	let reminderRowsAll: DaybookReminder[] = [];
+	let reminderBridge: RemindersBridge | null = null;
+	let reminderLoadId = 0;
+	let reminderError = "";
+	let reminderTimer: number | undefined;
+	$: todayReminders = reminderRowsAll.filter((r) => !r.completed && r.due_date === todayIso);
+	$: pastDueReminders = reminderRowsAll.filter((r) => !r.completed && !!r.due_date && r.due_date < todayIso);
+	$: reminderProjects = projectsByReminderList(plugin.app, plugin.settings, snapshot.projects);
+
+	async function loadDashboardReminders(): Promise<void> {
+		const id = ++reminderLoadId;
+		const client = DaybookRemindersClient.fromConnection(daybookConnection(plugin.app, plugin.settings));
+		if (!client) {
+			reminderRowsAll = [];
+			return;
+		}
+		try {
+			const rows = await client.reminders({dueTo: todayLocalISODate(), status: "open"});
+			if (id === reminderLoadId) {
+				reminderRowsAll = rows;
+				reminderError = "";
+			}
+		} catch (e) {
+			console.warn("Fulcrum: couldn't load reminders for the dashboard", e);
+			if (id === reminderLoadId) {
+				reminderRowsAll = [];
+				reminderError = e instanceof Error ? e.message : String(e);
+			}
+		}
+	}
+
+	onMount(() => {
+		if (Platform.isDesktopApp && plugin.settings.conduitEnabled) {
+			void plugin
+				.getRemindersBridge()
+				.then((b) => {
+					reminderBridge = b;
+				})
+				.catch(() => undefined);
+		}
+		void loadDashboardReminders();
+		reminderTimer = window.setInterval(() => void loadDashboardReminders(), 60_000);
+	});
+	onDestroy(() => {
+		if (reminderTimer !== undefined) window.clearInterval(reminderTimer);
+	});
+
+	function reminderCards(node: HTMLElement, params: {rows: DaybookReminder[]}) {
+		const render = (rows: DaybookReminder[]) =>
+			renderReminderCards(
+				node,
+				rows,
+				{
+					app: plugin.app,
+					bridge: reminderBridge,
+					projects: reminderProjects,
+					showProject: true,
+					openProject: (p) => void plugin.openProjectSummary(p.file.path),
+					compact: true,
+					onChanged: loadDashboardReminders,
+				},
+				{sections: false},
+			);
+		render(params.rows);
+		return {
+			update(next: {rows: DaybookReminder[]}) {
+				render(next.rows);
+			},
+		};
+	}
+
 	let aggregatedActivity: ActivityRowModel[] = [];
 	let healthSummaries: ProjectHealthSummary[] = [];
 	let statTiles: DashboardStatTilesData = {
@@ -197,6 +274,16 @@
 	};
 	let aggregatedActivityLoadId = 0;
 	let activeStatFilter: StatFilterKey | null = null;
+
+	let todayTasksSection: HTMLElement | undefined;
+	let pastDueTasksSection: HTMLElement | undefined;
+
+	function jumpToTasks(which: "today" | "overdue"): void {
+		(which === "today" ? todayTasksSection : pastDueTasksSection)?.scrollIntoView({
+			behavior: "smooth",
+			block: "start",
+		});
+	}
 
 	function onSelectStatFilter(key: StatFilterKey | null): void {
 		activeStatFilter = activeStatFilter === key ? null : key;
@@ -392,16 +479,19 @@
 
 <section class="fulcrum-section">
 	<WorldClocks {plugin} />
-	<DashboardStatTiles tiles={statTiles} activeFilter={activeStatFilter} onSelectFilter={onSelectStatFilter} />
+	<DashboardStatTiles
+		tiles={statTiles}
+		activeFilter={activeStatFilter}
+		onSelectFilter={onSelectStatFilter}
+		tasksDueToday={todayTasks.length + todayReminders.length}
+		overdueTasks={pastDueTasks.length + pastDueReminders.length}
+		onJumpToTasks={jumpToTasks}
+	/>
 </section>
-
-<section class="fulcrum-section">
-	<h2>Projects</h2>
-	<ProjectHealthGrid {plugin} {hoverParentLeaf} healthSummaries={filteredHealthSummaries} />
-</section>
-
 <DashboardActiveTimers {plugin} />
 
+<div class="fulcrum-dash-split">
+	<div class="fulcrum-dash-split__main">
 <section class="fulcrum-section">
 	<div
 		class="fulcrum-dashboard-meetings-scroll"
@@ -525,12 +615,33 @@
 	</div>
 </section>
 
-<section class="fulcrum-section">
+		<DashboardProjectsSection
+			{plugin}
+			{hoverParentLeaf}
+			healthSummaries={filteredHealthSummaries}
+			areas={snapshot.areas}
+		/>
+	</div>
+	<aside class="fulcrum-dash-split__side" aria-label="Activity">
+		<section class="fulcrum-section fulcrum-dash-activity">
+			<div class="fulcrum-dash-activity__head">
+				<h2>Activity</h2>
+				<span class="fulcrum-muted fulcrum-dash-activity__count">{statTiles.activityThisWeekCount} this week</span>
+			</div>
+			<DashboardActivityFeed rows={aggregatedActivity} {plugin} {hoverParentLeaf} previews={dashActivityPreviews} />
+		</section>
+	</aside>
+</div>
+
+<section class="fulcrum-section" bind:this={todayTasksSection}>
 	<TaskSectionHead title="Today's Tasks" {plugin} />
-	{#if todayTasks.length === 0}
-		<p class="fulcrum-muted">Nothing due, scheduled, or overdue in indexed tasks for today.</p>
+	{#if reminderError}
+		<p class="fulcrum-muted">Reminders unavailable: {reminderError}</p>
+	{/if}
+	{#if todayTasks.length === 0 && todayReminders.length === 0}
+		<p class="fulcrum-muted">Nothing due or scheduled for today in tasks or reminders.</p>
 	{:else}
-		<ul class="fulcrum-task-list fulcrum-task-agenda-list fulcrum-task-agenda-list--compact">
+		<ul class="fulcrum-task-list fulcrum-task-agenda-list fulcrum-task-agenda-list--compact fulcrum-task-agenda-list--halves">
 			{#each todayTasks as t}
 				<li>
 					<TaskCard
@@ -543,16 +654,17 @@
 					/>
 				</li>
 			{/each}
+			<li class="fulcrum-dash-reminders" use:reminderCards={{rows: todayReminders}}></li>
 		</ul>
 	{/if}
 </section>
 
-<section class="fulcrum-section">
+<section class="fulcrum-section" bind:this={pastDueTasksSection}>
 	<TaskSectionHead title="Past Due Tasks" {plugin} />
-	{#if pastDueTasks.length === 0}
-		<p class="fulcrum-muted">No past-due tasks in the index.</p>
+	{#if pastDueTasks.length === 0 && pastDueReminders.length === 0}
+		<p class="fulcrum-muted">No past-due tasks or reminders.</p>
 	{:else}
-		<ul class="fulcrum-task-list fulcrum-task-agenda-list fulcrum-task-agenda-list--compact">
+		<ul class="fulcrum-task-list fulcrum-task-agenda-list fulcrum-task-agenda-list--compact fulcrum-task-agenda-list--halves">
 			{#each pastDueTasks as t}
 				<li>
 					<TaskCard
@@ -565,6 +677,7 @@
 					/>
 				</li>
 			{/each}
+			<li class="fulcrum-dash-reminders" use:reminderCards={{rows: pastDueReminders}}></li>
 		</ul>
 	{/if}
 </section>
@@ -585,7 +698,3 @@
 	</div>
 </section>
 
-<section class="fulcrum-section">
-	<h2>Activity</h2>
-	<DashboardActivityFeed rows={aggregatedActivity} {plugin} {hoverParentLeaf} previews={dashActivityPreviews} />
-</section>

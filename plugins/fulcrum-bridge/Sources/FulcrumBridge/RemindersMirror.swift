@@ -340,6 +340,32 @@ actor RemindersMirror {
 		await syncNow()
 	}
 
+	/// Puts a list (by name) into a Reminders group, creating the group if it doesn't exist. Through
+	/// remctl (private API): EventKit has no groups. Returns the group's title.
+	func ensureListInGroup(group: String, listName: String) async throws {
+		let groupName = group.trimmingCharacters(in: .whitespacesAndNewlines)
+		let list = listName.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !groupName.isEmpty, !list.isEmpty else { throw MirrorError(description: "group and list names are required") }
+		let raw = try runJSON(remctlPath, ["groups", "--json"])
+		let groups = raw as? [[String: Any]] ?? []
+		let existing = groups.first {
+			(($0["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+				.caseInsensitiveCompare(groupName) == .orderedSame
+		}
+		if let existing, let gid = existing["id"] as? Int {
+			let children = existing["children"] as? [[String: Any]] ?? []
+			let already = children.contains {
+				((($0["title"] as? String) ?? "").caseInsensitiveCompare(list)) == .orderedSame
+			}
+			if !already {
+				_ = try runCLI(remctlPath, ["group-edit", "--group-id", String(gid), "--add-list", list, "--private", "--json"])
+			}
+		} else {
+			_ = try runCLI(remctlPath, ["group-create", groupName, "--add-list", list, "--private", "--json"])
+		}
+		await syncNow()
+	}
+
 	// MARK: - Daybook
 
 	private func post(config: MirrorConfig, body: [String: Any]) async throws -> [String: Int] {

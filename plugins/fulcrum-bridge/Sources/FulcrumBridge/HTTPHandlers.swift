@@ -36,6 +36,15 @@ struct HTTPHandlers {
 		if path == "/mirror/status" && method == "GET" {
 			return jsonResponse(await mirror.currentStatus())
 		}
+		if path == "/groups/ensure" && method == "POST" {
+			// {"group": name, "list": listName}: create the group if missing and put the list in it.
+			let body = try await readJsonBody(request)
+			guard let group = emptyToNil(body["group"] as? String), let list = emptyToNil(body["list"] as? String) else {
+				return HTTPResponse(statusCode: .badRequest, body: Data("Missing group or list".utf8))
+			}
+			try await mirror.ensureListInGroup(group: group, listName: list)
+			return HTTPResponse(statusCode: .noContent)
+		}
 		if path == "/mirror/sync" && method == "POST" {
 			return jsonResponse(await mirror.syncNow())
 		}

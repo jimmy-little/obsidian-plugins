@@ -23,6 +23,12 @@
 	import type {ForecastCalendarRow} from "../fulcrum/tasks/tasksViewModel";
 	import {showFulcrumProjectCardContextMenu} from "../fulcrum/projectCardContextMenu";
 	import type {AtomicNoteRow} from "../fulcrum/types";
+	import type {DaybookReminder} from "../daybook/reminders";
+	import type {RemindersBridge} from "../conduit/remindersBridge";
+	import {Notice} from "obsidian";
+	import TasksReminderRow from "./TasksReminderRow.svelte";
+	import {FULCRUM_REMINDER_MIME, reminderDueOnDay} from "../fulcrum/tasks/reminderDrop";
+	import {projectsByReminderList} from "../daybook/reminderCard";
 
 	export let plugin: FulcrumHost;
 	export let groupBy: TasksViewGroupBy;
@@ -32,6 +38,10 @@
 	export let forecastCalendarRows: ForecastCalendarRow[] = [];
 	/** Vault notes for the day agenda; calendar/meeting copies are dropped when they match. */
 	export let horizonNotes: AtomicNoteRow[] = [];
+	/** Open Apple Reminders (Daybook mirror); shown in the day view. */
+	export let reminders: DaybookReminder[] = [];
+	export let reminderBridge: RemindersBridge | null = null;
+	export let onRemindersChanged: () => void | Promise<void> = () => {};
 
 	const COLLAPSED_LS = "fulcrum-tasks-collapsed";
 
@@ -88,7 +98,12 @@
 		meetings: filteredMeetings,
 		calendarEvents: forecastCalendarRows,
 		notes: filteredNotes,
+		reminders: groupBy === "day" ? reminders : [],
 	});
+	$: reminderProjects = projectsByReminderList(plugin.app, plugin.settings, snapshot.projects);
+	function projectNameForList(listUuid: string, listName: string): string {
+		return reminderProjects.get(listUuid)?.name ?? listName;
+	}
 	$: selectedKey = $tasksViewSelectedKey;
 	$: gridCols = gridTemplateForColumns(columns);
 
@@ -140,17 +155,44 @@
 
 	function onSectionDragOver(ev: DragEvent, key: string): void {
 		tasksViewDragOver(ev);
+		if (ev.dataTransfer?.types.includes(FULCRUM_REMINDER_MIME)) {
+			ev.preventDefault();
+			ev.dataTransfer.dropEffect = "move";
+		}
 		if (ev.defaultPrevented) dropSectionKey = key;
 	}
 
 	async function onSectionDrop(ev: DragEvent, section: TasksViewSection): Promise<void> {
 		ev.preventDefault();
 		dropSectionKey = null;
+		const reminderUuid = ev.dataTransfer?.getData(FULCRUM_REMINDER_MIME);
+		if (reminderUuid) {
+			await dropReminder(reminderUuid, section);
+			return;
+		}
 		const raw = ev.dataTransfer?.getData(FULCRUM_CALENDAR_TASK_MIME);
 		if (!raw) return;
 		const task = findTaskByDragKey(snapshot.tasks, raw);
 		if (!task) return;
 		await handleTasksViewTaskDrop(plugin, task, section, groupBy);
+	}
+
+	async function dropReminder(uuid: string, section: TasksViewSection): Promise<void> {
+		const r = reminders.find((x) => x.uuid === uuid);
+		if (!r || groupBy !== "day" || !section.dropDateIso) return;
+		if (!reminderBridge) {
+			new Notice("Fulcrum Bridge isn't reachable, so the reminder can't be rescheduled from here.");
+			return;
+		}
+		if (r.due_date === section.dropDateIso) return;
+		try {
+			await reminderBridge.update(uuid, {due: reminderDueOnDay(r, section.dropDateIso)});
+			await reminderBridge.mirrorSync?.().catch(() => undefined);
+			await onRemindersChanged();
+		} catch (e) {
+			const msg = e instanceof Error ? e.message : String(e);
+			new Notice(msg.length < 120 ? msg : "Could not reschedule the reminder.");
+		}
 	}
 
 	function registerSection(node: HTMLElement, key: string): {destroy: () => void} {
@@ -230,6 +272,15 @@
 									{hoverParentLeaf}
 									selected={selectedKey === tasksViewItemKey(row)}
 									on:select={(e) => onSelectRow(e.detail)}
+								/>
+							{:else if row.kind === "reminder"}
+								<TasksReminderRow
+									{plugin}
+									reminder={row.reminder}
+									{columns}
+									{projectNameForList}
+									bridge={reminderBridge}
+									onChanged={onRemindersChanged}
 								/>
 							{:else}
 								<TasksInfoRow {plugin} item={row} />

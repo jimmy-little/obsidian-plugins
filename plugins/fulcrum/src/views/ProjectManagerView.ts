@@ -27,7 +27,7 @@ export function projectManagerShellLabel(mode: ProjectManagerShellMode): string 
 		dashboard: "Dashboard",
 		today: "Today",
 		review: "Review",
-		tasks: "Horizon",
+		tasks: "Tasks",
 		kanban: "Kanban",
 		calendar: "Calendar",
 		time: "Time",
@@ -73,7 +73,7 @@ export class ProjectManagerView extends ItemView {
 		}
 		if (this.mainMode === "review") return "Review";
 		if (this.mainMode === "today") return "Today";
-		if (this.mainMode === "tasks") return "Horizon";
+		if (this.mainMode === "tasks") return "Tasks";
 		if (this.mainMode === "kanban") return "Kanban";
 		if (this.mainMode === "calendar") return "Calendar";
 		if (this.mainMode === "time") return "Time";
