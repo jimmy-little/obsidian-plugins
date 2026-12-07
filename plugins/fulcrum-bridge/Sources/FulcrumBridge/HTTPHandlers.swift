@@ -149,6 +149,16 @@ struct HTTPHandlers {
 				try await bridge.complete(id: id, done: false)
 				return HTTPResponse(statusCode: .noContent)
 			}
+			if method == "POST" && action == "section" {
+				// {"sectionId": uuid} | {"newSection": name} | {} (no section). Through remctl (private API).
+				let body = try await readJsonBody(request)
+				try await mirror.setSection(
+					reminderUUID: id,
+					sectionUUID: body["sectionId"] as? String,
+					newSection: body["newSection"] as? String,
+				)
+				return HTTPResponse(statusCode: .noContent)
+			}
 			if method == "DELETE" && action.isEmpty {
 				try await bridge.deleteReminder(id: id)
 				return HTTPResponse(statusCode: .noContent)

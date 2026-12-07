@@ -100,6 +100,13 @@ export function bumpTimerRevision(): void {
 }
 
 /** True while a task is being dragged from the sidebar onto the calendar. */
+/** Bumped after a reminder is changed through Fulcrum Bridge, so views reading Daybook's mirror reload. */
+export const reminderRevision = writable(0);
+
+export function bumpReminderRevision(): void {
+	reminderRevision.update((n) => n + 1);
+}
+
 export const calendarTaskDragActive = writable(false);
 
 export function setCalendarTaskDragActive(active: boolean): void {

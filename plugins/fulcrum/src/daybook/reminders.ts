@@ -8,6 +8,7 @@
  *
  * No Obsidian imports except `requestUrl`, so the pure helpers below run under vitest.
  */
+import type {DaybookConnection} from "./connection";
 import {requestUrl} from "obsidian";
 
 export interface DaybookReminder {
@@ -68,6 +69,9 @@ export interface DaybookReminderQuery {
 	status?: "open" | "completed" | "all";
 	q?: string;
 	flagged?: boolean;
+	/** Local dates (YYYY-MM-DD), inclusive. */
+	dueFrom?: string;
+	dueTo?: string;
 	limit?: number;
 }
 
@@ -86,9 +90,8 @@ export class DaybookRemindersClient {
 		private readonly token: string,
 	) {}
 
-	static fromSettings(s: {daybookEnabled: boolean; daybookServerUrl: string; daybookToken: string}): DaybookRemindersClient | null {
-		if (!s.daybookEnabled || !s.daybookServerUrl.trim() || !s.daybookToken.trim()) return null;
-		return new DaybookRemindersClient(s.daybookServerUrl, s.daybookToken);
+	static fromConnection(conn: DaybookConnection | null): DaybookRemindersClient | null {
+		return conn ? new DaybookRemindersClient(conn.url, conn.token) : null;
 	}
 
 	private async get<T>(path: string): Promise<T> {
@@ -138,6 +141,8 @@ export function buildReminderQuery(q: DaybookReminderQuery): string {
 	p.set("status", q.status ?? "open");
 	if (q.q?.trim()) p.set("q", q.q.trim());
 	if (q.flagged != null) p.set("flagged", String(q.flagged));
+	if (q.dueFrom) p.set("due_from", q.dueFrom);
+	if (q.dueTo) p.set("due_to", q.dueTo);
 	p.set("limit", String(q.limit ?? 2000));
 	return p.toString();
 }

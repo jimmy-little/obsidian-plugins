@@ -19,6 +19,8 @@ export interface RemindersBridge {
 	complete(id: string): Promise<void>;
 	reopen(id: string): Promise<void>;
 	mirrorSync?(): Promise<void>;
+	/** Move into a section of its list (by uuid), a new section (by name), or out of any section. Syncs the mirror. */
+	setSection?(id: string, target: {sectionId: string} | {newSection: string} | null): Promise<void>;
 	create(opts: CreateReminderOptions): Promise<string>;
 	update(id: string, patch: UpdateReminderOptions): Promise<void>;
 	deleteReminder(id: string): Promise<void>;
@@ -152,6 +154,13 @@ export class HttpRemindersBridge implements RemindersBridge {
 	/** Ask the bridge to push Reminders to Daybook now (after a change made here), instead of in ~3 s. */
 	async mirrorSync(): Promise<void> {
 		await this.request("/mirror/sync", {method: "POST"});
+	}
+
+	setSection(id: string, target: {sectionId: string} | {newSection: string} | null): Promise<void> {
+		return this.request(`/reminders/${encodeURIComponent(id)}/section`, {
+			method: "POST",
+			body: JSON.stringify(target ?? {}),
+		});
 	}
 
 	reopen(id: string): Promise<void> {

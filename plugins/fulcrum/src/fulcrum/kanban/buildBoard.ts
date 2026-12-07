@@ -13,7 +13,7 @@ import {
 	getKanbanColumnOrder,
 	getKanbanHiddenColumns,
 } from "./settingsKey";
-import type {KanbanBoard, KanbanCard, KanbanColumnDef, KanbanLaneDef} from "./types";
+import type {KanbanBoard, KanbanCard, KanbanColumnDef, KanbanLaneDef, KanbanReminderCard} from "./types";
 import {kanbanCellKey, kanbanProjectCardId, kanbanTaskCardId} from "./types";
 
 const UNASSIGNED_AREA = "__unassigned__";
@@ -168,12 +168,54 @@ function columnDefsForDimension(
 	}
 }
 
+/** Same key as status column ids (trimmed, lower case). */
+function normalizeKey(s: string): string {
+	return s.trim().toLowerCase();
+}
+
+/**
+ * The status column a reminder sits in: the one named like its section (Reminders sections stand in for
+ * status), else the first status. Done statuses never match: a completed reminder isn't on the board.
+ */
+export function reminderStatusColumnId(
+	section: string | null,
+	statuses: readonly string[],
+	doneStatuses: ReadonlySet<string>,
+): string {
+	const open = statuses.map(normalizeKey).filter((s) => s && !doneStatuses.has(s));
+	if (section) {
+		const key = normalizeKey(section);
+		if (open.includes(key)) return key;
+	}
+	return open[0] ?? NO_STATUS;
+}
+
+function reminderAxisId(dimension: KanbanDimension, card: KanbanReminderCard, settings: FulcrumSettings): string {
+	switch (dimension) {
+		case "status":
+			return reminderStatusColumnId(
+				card.reminder.section,
+				parseTaskStatusChoices(settings),
+				parseDoneStatusSet(settings.taskDoneStatuses),
+			);
+		case "project":
+			return card.project?.file.path ?? NO_PROJECT;
+		case "area":
+			return card.project?.areaFiles[0]?.path ?? UNASSIGNED_AREA;
+		case "date":
+			return dateBucketFor(card.reminder.due_date ?? undefined, settings.calendarFirstDayOfWeek);
+		default:
+			return "__all__";
+	}
+}
+
 function laneIdForDimension(
 	dimension: KanbanDimension,
 	view: KanbanView,
 	card: KanbanCard,
 	settings: FulcrumSettings,
 ): string {
+	if (card.kind === "reminder") return reminderAxisId(dimension, card, settings);
 	if (dimension === "area") {
 		if (card.kind === "project") {
 			const af = card.project.areaFiles[0];
@@ -220,6 +262,8 @@ export function buildKanbanBoard(
 	snapshot: IndexSnapshot,
 	activeProjects: IndexedProject[],
 	openTasks: IndexedTask[],
+	/** Open reminders of linked lists; task boards only. */
+	reminders: readonly KanbanReminderCard[] = [],
 ): KanbanBoard {
 	const view = settings.kanbanView;
 	const colDim = settings.kanbanColumnBy;
@@ -269,12 +313,15 @@ export function buildKanbanBoard(
 					id: kanbanProjectCardId(p),
 					project: p,
 				}))
-			: openTasks.map((t) => ({
-					kind: "task" as const,
-					id: kanbanTaskCardId(t),
-					task: t,
-					done: isDoneStatus(t.status, parseDoneStatusSet(settings.taskDoneStatuses)),
-				}));
+			: [
+					...openTasks.map((t) => ({
+						kind: "task" as const,
+						id: kanbanTaskCardId(t),
+						task: t,
+						done: isDoneStatus(t.status, parseDoneStatusSet(settings.taskDoneStatuses)),
+					})),
+					...reminders,
+				];
 
 	const cells = new Map<string, KanbanCard[]>();
 	for (const lane of laneDefs) {
@@ -303,10 +350,7 @@ export function buildKanbanBoard(
 		}
 	} else {
 		for (const [, list] of cells) {
-			list.sort((a, b) => {
-				if (a.kind !== "task" || b.kind !== "task") return 0;
-				return a.task.title.localeCompare(b.task.title);
-			});
+			list.sort((a, b) => cardTitle(a).localeCompare(cardTitle(b)));
 		}
 	}
 
@@ -330,6 +374,12 @@ export function allColumnDefsForView(
 		activeProjects,
 		openTasks,
 	);
+}
+
+function cardTitle(card: KanbanCard): string {
+	if (card.kind === "task") return card.task.title;
+	if (card.kind === "reminder") return card.reminder.title;
+	return card.project.name;
 }
 
 export {UNASSIGNED_AREA, NO_PROJECT, NO_STATUS};

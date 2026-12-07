@@ -147,13 +147,11 @@ export interface FulcrumSettings {
 	taskNotesHttpApiToken: string;
 
 	/**
-	 * Daybook unified timeline (docs/notes/unified-timeline-design.md, in the Daybook repo): a
-	 * read-only pane over GET /v1/timeline/range. Bearer-token auth, same scheme the Daybook phone
-	 * app and widget use. No offline queue — this plugin never writes to Daybook.
+	 * The one Daybook server connection (reminder blocks, Daybook timers, Today). The token lives in
+	 * Obsidian secret storage under `daybookTokenSecretId`, never in data.json. See daybook/connection.ts.
 	 */
-	daybookEnabled: boolean;
 	daybookServerUrl: string;
-	daybookToken: string;
+	daybookTokenSecretId: string;
 
 	/**
 	 * Jira Cloud credentials (Basic auth: email + API token — Cloud does not accept a bare Bearer
@@ -463,9 +461,8 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	taskNotesHttpApiBaseUrl: "http://localhost:8080",
 	taskNotesHttpApiToken: "",
 
-	daybookEnabled: false,
-	daybookServerUrl: "http://localhost:8787",
-	daybookToken: "",
+	daybookServerUrl: "",
+	daybookTokenSecretId: "daybook-token",
 
 	jiraEmail: "",
 	jiraApiToken: "",

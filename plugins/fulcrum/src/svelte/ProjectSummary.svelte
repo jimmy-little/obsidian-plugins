@@ -81,6 +81,7 @@
 	import NoteCard from "./NoteCard.svelte";
 	import TaskCard from "./TaskCard.svelte";
 	import TaskListPanel from "./TaskListPanel.svelte";
+	import {mountProjectReminders} from "../daybook/projectReminders";
 	import KanbanMain from "./KanbanMain.svelte";
 	import CalendarMain from "./CalendarMain.svelte";
 	import GanttMain from "./GanttMain.svelte";
@@ -401,6 +402,13 @@
 	}
 
 	$: statusKind = rollup ? statusPillKind(rollup.project.status) : "neutral";
+
+	/** Reminders of the project's linked list, under the task list (renders nothing when unlinked). */
+	function projectReminders(node: HTMLElement, path: string) {
+		const project = plugin.vaultIndex.resolveProjectByPath(path);
+		const destroy = project ? mountProjectReminders(node, plugin, project) : () => undefined;
+		return {destroy};
+	}
 
 	let activeTab: ProjectSummaryTab = "overview";
 
@@ -883,6 +891,9 @@
 				embedded={true}
 				scheduleDragContext={false}
 			/>
+			{#key projectPath}
+				<div use:projectReminders={projectPath}></div>
+			{/key}
 		{:else if activeTab === "notes"}
 			{#if sortedAtomicNotes.length === 0}
 				<p class="fulcrum-muted">No notes linked to this project yet.</p>

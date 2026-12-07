@@ -88,22 +88,6 @@ export interface DaybookCalendarEvent {
 	account: string;
 }
 
-export interface DaybookCalendarEventsResult {
-	from: string;
-	to: string;
-	count: number;
-	events: DaybookCalendarEvent[];
-}
-
-export type DaybookCalendarStatus =
-	| "notDetermined"
-	| "restricted"
-	| "denied"
-	| "fullAccess"
-	| "writeOnly"
-	| "authorized"
-	| "unknown";
-
 /** A vault note carrying meeting frontmatter (`event_id`, `startTime`, optional `occurrence`). */
 export interface DaybookMeetingNote {
 	path: string;

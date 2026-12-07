@@ -57,6 +57,9 @@ actor RemindersMirror {
 	private var syncedRevision: UInt64?
 	private var lastFull = Date.distantPast
 	private var status = MirrorStatus(enabled: false, running: false)
+	/// remctl's numeric id per reminder UUID, from the last sync. remctl's write commands only take numeric
+	/// ids, which are never stored anywhere else (UUIDs are the join key).
+	private var numericIdByUUID: [String: Int] = [:]
 
 	init(bridge: EventKitBridge) {
 		self.bridge = bridge
@@ -231,6 +234,7 @@ actor RemindersMirror {
 		for it in items {
 			if let n = it["id"] as? Int, let u = it["objectUUID"] as? String { uuidByNumber[n] = u }
 		}
+		numericIdByUUID = Dictionary(uuidByNumber.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
 		var reminders: [[String: Any]] = []
 		var positionInList: [String: Int] = [:]
 		for it in items {
@@ -294,6 +298,48 @@ actor RemindersMirror {
 		]
 	}
 
+	// MARK: - Writes through remctl
+
+	private var remctlPath: String {
+		config?.remctlPath
+			?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("bin/remctl").path
+	}
+
+	/// remctl's numeric id for a reminder UUID: from the last sync, else from a fresh workspace read.
+	private func numericId(for uuid: String) throws -> Int {
+		if let n = numericIdByUUID[uuid] { return n }
+		var offset = 0
+		while true {
+			let request = #"{"operation":"query","view":"all","includeCompleted":true,"sort":"manual","limit":500,"offset":\#(offset)}"#
+			guard let page = try runJSON(remctlPath, ["workspace", "--request", request, "--json"]) as? [String: Any],
+				let pageItems = page["items"] as? [[String: Any]]
+			else { throw MirrorError(description: "remctl workspace: unexpected output") }
+			for it in pageItems {
+				if let n = it["id"] as? Int, let u = it["objectUUID"] as? String { numericIdByUUID[u] = n }
+			}
+			if let n = numericIdByUUID[uuid] { return n }
+			guard let next = page["nextOffset"] as? Int, next > offset, !pageItems.isEmpty else { break }
+			offset = next
+		}
+		throw MirrorError(description: "reminder not found: \(uuid)")
+	}
+
+	/// Moves a reminder into a section of its list (by section UUID), into a new section of that name, or
+	/// out of any section (both nil). Then syncs the mirror so readers see it right away.
+	func setSection(reminderUUID: String, sectionUUID: String?, newSection: String?) async throws {
+		let n = try numericId(for: reminderUUID)
+		var args = ["edit", String(n), "--private"]
+		if let s = sectionUUID, !s.isEmpty {
+			args += ["--section-id", s]
+		} else if let name = newSection?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+			args += ["--new-section", name]
+		} else {
+			args.append("--no-section")
+		}
+		_ = try runCLI(remctlPath, args)
+		await syncNow()
+	}
+
 	// MARK: - Daybook
 
 	private func post(config: MirrorConfig, body: [String: Any]) async throws -> [String: Int] {
@@ -333,6 +379,16 @@ actor RemindersMirror {
 	// MARK: - Helpers
 
 	private func runJSON(_ exe: String, _ args: [String]) throws -> Any {
+		let data = try runCLI(exe, args)
+		do {
+			return try JSONSerialization.jsonObject(with: data)
+		} catch {
+			throw MirrorError(description: "remctl \(args.first ?? ""): output isn't JSON")
+		}
+	}
+
+	/// Runs remctl and returns its stdout; throws with stderr on a non-zero exit.
+	private func runCLI(_ exe: String, _ args: [String]) throws -> Data {
 		let process = Process()
 		process.executableURL = URL(fileURLWithPath: exe)
 		process.arguments = args
@@ -356,11 +412,7 @@ actor RemindersMirror {
 			let msg = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 			throw MirrorError(description: "remctl \(args.first ?? "") exit \(process.terminationStatus): \(msg.prefix(300))")
 		}
-		do {
-			return try JSONSerialization.jsonObject(with: data)
-		} catch {
-			throw MirrorError(description: "remctl \(args.first ?? ""): output isn't JSON")
-		}
+		return data
 	}
 
 	private func compact(_ dict: [String: Any?]) -> [String: Any] {
