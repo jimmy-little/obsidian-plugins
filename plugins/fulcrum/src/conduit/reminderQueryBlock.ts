@@ -12,11 +12,11 @@
  */
 import {Notice, Platform, TFile, type MarkdownPostProcessorContext} from "obsidian";
 import {daybookConnection} from "../daybook/connection";
+import {projectsByReminderList, renderReminderCards} from "../daybook/reminderCard";
 import type FulcrumPlugin from "../main";
 import {
 	DaybookRemindersClient,
 	describeMirrorAge,
-	nestSubtasks,
 	type DaybookMirrorStatus,
 	type DaybookReminder,
 } from "../daybook/reminders";
@@ -24,13 +24,6 @@ import {readProjectListId} from "./mapping";
 import {filterDaybookReminders, parseReminderQueryConfig, summarizeReminderQuery, type ReminderQueryConfig} from "./reminderFilter";
 import type {RemindersBridge} from "./remindersBridge";
 import type {IndexedProject} from "../fulcrum/types";
-
-function formatDue(r: DaybookReminder): string | null {
-	if (!r.due_date) return null;
-	if (r.all_day || !r.due_at) return r.due_date;
-	const t = new Date(r.due_at);
-	return `${r.due_date} ${t.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`;
-}
 
 /** The project for `project: this` (the note is the project, or names it in frontmatter) or by name. */
 function resolveProject(plugin: FulcrumPlugin, wanted: string, sourcePath: string): IndexedProject | null {
@@ -82,7 +75,7 @@ async function renderReminderQueryBlock(
 	header.createSpan({cls: "fulcrum-reminder-query__filter", text: summarizeReminderQuery(config)});
 	const refreshBtn = header.createEl("button", {text: "↻", cls: "fulcrum-reminder-query__refresh"});
 	refreshBtn.setAttribute("aria-label", "Refresh");
-	const listEl = wrapper.createDiv({cls: "fulcrum-reminder-query__list"});
+	const listEl = wrapper.createDiv({cls: "fulcrum-reminder-query__list fulcrum-reminder-cards"});
 	const footer = wrapper.createDiv({cls: "fulcrum-reminder-query__footer"});
 
 	// Ticking off needs the bridge (desktop, on the Mac that has it). Looked up once per render.
@@ -159,92 +152,24 @@ function render(
 	bridge: RemindersBridge | null,
 	reload: () => Promise<void>,
 ): void {
-	listEl.empty();
 	if (rows.length === 0) {
+		listEl.empty();
 		listEl.createDiv({cls: "fulcrum-reminder-query__empty", text: "No reminders match this filter."});
 		return;
 	}
-	const oneList = new Set(rows.map((r) => r.list_uuid)).size === 1;
-	// Section headers only when the block shows one list in Reminders' own order (not sorted by due).
-	const bySection = oneList && !config.due && rows.some((r) => r.section);
-	let current: string | null | undefined;
-	for (const {row, depth} of nestSubtasks(rows)) {
-		if (bySection && depth === 0 && row.section !== current) {
-			current = row.section;
-			listEl.createDiv({cls: "fulcrum-reminder-query__section", text: row.section ?? "Other"});
-		}
-		renderRow(listEl, row, depth, !oneList, bridge, reload);
-	}
-}
-
-function renderRow(
-	container: HTMLElement,
-	r: DaybookReminder,
-	depth: number,
-	showList: boolean,
-	bridge: RemindersBridge | null,
-	reload: () => Promise<void>,
-): void {
-	const row = container.createDiv({cls: "fulcrum-reminder-row"});
-	if (depth > 0) row.addClass("fulcrum-reminder-row--subtask");
-	if (r.completed) row.addClass("fulcrum-reminder-row--done");
-
-	const checkbox = row.createEl("input", {type: "checkbox", cls: "fulcrum-reminder-row__checkbox"});
-	checkbox.checked = r.completed;
-	if (!bridge) {
-		checkbox.disabled = true;
-		checkbox.title = Platform.isDesktopApp
-			? "Fulcrum Bridge isn't reachable, so this can't be changed here. Open it in Reminders."
-			: "Tick it off in Reminders (changes are made through Fulcrum Bridge on the Mac).";
-	} else {
-		checkbox.addEventListener("change", () => {
-			void (async () => {
-				checkbox.disabled = true;
-				try {
-					if (checkbox.checked) await bridge.complete(r.uuid);
-					else await bridge.reopen(r.uuid);
-					row.toggleClass("fulcrum-reminder-row--done", checkbox.checked);
-					// Push the change to Daybook now so the reload shows it, rather than waiting for the bridge.
-					await bridge.mirrorSync?.().catch(() => undefined);
-					await reload();
-				} catch (e) {
-					checkbox.checked = !checkbox.checked;
-					checkbox.disabled = false;
-					const msg = e instanceof Error ? e.message : String(e);
-					new Notice(msg.length < 120 ? msg : "Could not update the reminder.");
-				}
-			})();
-		});
-	}
-
-	const text = row.createDiv({cls: "fulcrum-reminder-row__text"});
-	const title = text.createEl("a", {cls: "fulcrum-reminder-row__title", text: r.title, href: r.reminders_url});
-	title.title = "Open in Reminders";
-	if (r.flagged) text.createSpan({cls: "fulcrum-reminder-row__flag", text: " ⚑"});
-
-	const meta: string[] = [];
-	const due = formatDue(r);
-	if (due) meta.push(`📅 ${due}`);
-	if (r.priority) meta.push(r.priority === "high" ? "!!!" : r.priority === "medium" ? "!!" : "!");
-	if (showList) meta.push(r.list);
-	if (r.tags.length) meta.push(r.tags.map((t) => `#${t}`).join(" "));
-	if (meta.length || r.url) {
-		const metaEl = text.createDiv({cls: "fulcrum-reminder-row__meta", text: meta.join(" · ")});
-		if (r.url) {
-			if (meta.length) metaEl.appendText(" · ");
-			metaEl.createEl("a", {cls: "fulcrum-reminder-row__link", href: r.url, text: linkLabel(r.url)});
-		}
-	}
-}
-
-function linkLabel(url: string): string {
-	if (url.startsWith("obsidian://")) {
-		const file = new URL(url).searchParams.get("file");
-		return file ? `↗ ${decodeURIComponent(file).split("/").pop()}` : "↗ Obsidian";
-	}
-	try {
-		return `↗ ${new URL(url).hostname.replace(/^www\./, "")}`;
-	} catch {
-		return "↗ link";
-	}
+	renderReminderCards(
+		listEl,
+		rows,
+		{
+			app: plugin.app,
+			bridge,
+			projects: projectsByReminderList(plugin.app, plugin.settings, plugin.vaultIndex.getSnapshot().projects),
+			// A project block already says which project; a cross-list block shows each row's project or list.
+			showProject: !config.project,
+			openProject: (p) => void plugin.openProjectSummary(p.file.path),
+			onChanged: reload,
+		},
+		// Sections only in Reminders' own order (not when the block sorts by due).
+		{sections: !config.due},
+	);
 }
