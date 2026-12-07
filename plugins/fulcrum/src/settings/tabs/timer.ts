@@ -7,5 +7,5 @@ export function renderTimerTab(ctx: SettingsContext): void {
 		ctx.containerEl,
 		"Quick Start templates, timer display, frontmatter keys, and planned time blocks.",
 	);
-	displayTimerSettings(ctx.containerEl, ctx.plugin, ctx.refresh);
+	displayTimerSettings(ctx.containerEl, ctx.plugin);
 }
