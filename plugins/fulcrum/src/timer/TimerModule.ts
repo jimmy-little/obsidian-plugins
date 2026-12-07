@@ -1,3 +1,4 @@
+import {readDaybookToken} from "../daybook/daybookAuth";
 import {
 	App,
 	MarkdownView,
@@ -194,15 +195,15 @@ export class TimerModule {
 	/** Start the Daybook store and the polling that keeps this device current. No-op in vault mode. */
 	private initDaybookBackend(): void {
 		if (this.settings.timerBackend !== "daybook") return;
-		const app = this.app as App & {secretStorage?: {getSecret(id: string): string | null}};
+		// Connection details live on the Daybook settings tab (shared with the timeline pane).
 		const getConfig = () => {
-			const url = this.settings.daybookUrl.trim();
-			const token = app.secretStorage?.getSecret(this.settings.daybookTokenSecretId.trim() || "daybook-token");
+			const url = this.host.settings.daybookServerUrl.trim();
+			const token = readDaybookToken(this.app, this.host.settings);
 			return url && token ? {url, token} : null;
 		};
 		if (!getConfig()) {
 			new Notice(
-				"Fulcrum: time entries are set to Daybook, but the server URL or token isn't set. Open Settings → Fulcrum → Time → Daybook.",
+				"Fulcrum: time entries are set to Daybook, but the server URL or token isn't set. Open Settings → Fulcrum → Daybook.",
 				12000,
 			);
 		}
@@ -237,7 +238,7 @@ export class TimerModule {
 			this.updateStatusBar();
 			if (status.state === "auth" && !warnedAuth) {
 				warnedAuth = true;
-				new Notice("Fulcrum: Daybook rejected the API token. Check the secret in Settings → Fulcrum → Time → Daybook.", 12000);
+				new Notice("Fulcrum: Daybook rejected the API token. Check the secret in Settings → Fulcrum → Daybook.", 12000);
 			}
 		});
 		this.daybook = new DaybookTimerBackend(store, (paths, source) => this.onDaybookEntriesChanged(paths, source));

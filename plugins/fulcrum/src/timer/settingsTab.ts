@@ -1,4 +1,5 @@
-import {App, Notice, SecretComponent, Setting} from "obsidian";
+import {Notice, Setting} from "obsidian";
+import {settingsLead} from "../settings/settingsHelpers";
 import type FulcrumPlugin from "../main";
 import type {TimerSettings} from "./settings";
 
@@ -12,7 +13,11 @@ async function saveTimer(plugin: FulcrumPlugin, patch: Partial<TimerSettings>): 
 	plugin.timer.invalidateQuickStartCachesForIntegration();
 }
 
-export function displayTimerSettings(containerEl: HTMLElement, plugin: FulcrumPlugin): void {
+export function displayTimerSettings(
+	containerEl: HTMLElement,
+	plugin: FulcrumPlugin,
+	rerender?: () => void,
+): void {
 	const timer = plugin.settings.timer;
 	const refresh = (): void => {
 		plugin.timer.invalidateQuickStartCachesForIntegration();
@@ -306,7 +311,7 @@ export function displayTimerSettings(containerEl: HTMLElement, plugin: FulcrumPl
 	new Setting(containerEl)
 		.setName("Store time entries in")
 		.setDesc(
-			"Daybook keeps timers on your Daybook server (shared with the phone and the Mac app) instead of in note frontmatter. Reload the plugin after changing this. Needs the URL and token below.",
+			"Daybook keeps timers on your Daybook server (shared with the phone and the Mac app) instead of in note frontmatter. Reload the plugin after changing this. Needs the server URL and token set on the Daybook tab.",
 		)
 		.addDropdown((dropdown) =>
 			dropdown
@@ -316,35 +321,16 @@ export function displayTimerSettings(containerEl: HTMLElement, plugin: FulcrumPl
 				.onChange(async (value) => {
 					await saveTimer(plugin, {timerBackend: value === "daybook" ? "daybook" : "vault"});
 					new Notice("Reload Obsidian (or disable and re-enable Fulcrum) to apply the timer storage change.");
+					rerender?.();
 				}),
 		);
 
-	new Setting(containerEl)
-		.setName("Daybook server URL")
-		.setDesc("The same address the Daybook app uses, e.g. https://your-mac.your-tailnet.ts.net")
-		.addText((text) =>
-			text
-				.setPlaceholder("https://…")
-				.setValue(timer.daybookUrl)
-				.onChange(async (value) => {
-					await saveTimer(plugin, {daybookUrl: value.trim()});
-				}),
+	if (timer.timerBackend === "daybook") {
+		settingsLead(
+			containerEl,
+			"Daybook storage uses the server URL and token from the Daybook tab (Settings → Fulcrum → Daybook). " +
+				"Set them there; nothing to enter here.",
 		);
-
-	// The token lives in Obsidian's secret storage (not in the vault or data.json).
-	if ((plugin.app as App & {secretStorage?: unknown}).secretStorage) {
-		new Setting(containerEl)
-			.setName("Daybook API token")
-			.setDesc("Choose the secret that holds this device's Daybook token (create one under Settings → Secrets).")
-			.addComponent((el) =>
-				new SecretComponent(plugin.app, el).setValue(timer.daybookTokenSecretId).onChange(async (value) => {
-					await saveTimer(plugin, {daybookTokenSecretId: value});
-				}),
-			);
-	} else {
-		new Setting(containerEl)
-			.setName("Daybook API token")
-			.setDesc("This version of Obsidian has no secret storage (needs 1.11.4 or newer). Update Obsidian to use the Daybook backend.");
 	}
 
 	// Tabled: native macOS/iOS companion + widget bridge (companion/, timer/WidgetBridge.ts).

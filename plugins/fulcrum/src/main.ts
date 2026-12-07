@@ -103,6 +103,7 @@ import {
 	registerLivePreviewLinkPillScan,
 } from "./fulcrum/inlineLinkPills";
 import {transformActivityPreviewDom} from "./fulcrum/activityPreviewDom";
+import {migrateLegacyDaybookToken} from "./daybook/daybookAuth";
 import {renderActivityTitleDom} from "./fulcrum/activityTitleDom";
 import {createPersonNoteFile} from "./fulcrum/createPersonNote";
 import {
@@ -843,6 +844,30 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			const l = loaded.taskNotesEnabled !== false;
 			const a = loaded.inlineTasksEnabled !== false;
 			merged.taskSourceMode = l && a ? "both" : l ? "taskNotes" : a ? "obsidianTasks" : "both";
+		}
+
+		// Earlier builds stored the Daybook token in plaintext; move it into Obsidian's secret store.
+		if (migrateLegacyDaybookToken(this.app, merged, loaded.daybookToken)) {
+			delete (merged as Record<string, unknown>).daybookToken;
+		} else if (merged.daybookToken === "") {
+			delete (merged as Record<string, unknown>).daybookToken;
+		}
+
+		// The timer backend used to keep its own Daybook URL / secret id; adopt them once.
+		const legacyTimer = (loaded.timer ?? {}) as {daybookUrl?: unknown; daybookTokenSecretId?: unknown};
+		if (
+			typeof legacyTimer.daybookUrl === "string" &&
+			legacyTimer.daybookUrl.trim() &&
+			typeof loaded.daybookServerUrl !== "string"
+		) {
+			merged.daybookServerUrl = legacyTimer.daybookUrl.trim();
+		}
+		if (
+			typeof legacyTimer.daybookTokenSecretId === "string" &&
+			legacyTimer.daybookTokenSecretId.trim() &&
+			typeof loaded.daybookTokenSecretId !== "string"
+		) {
+			merged.daybookTokenSecretId = legacyTimer.daybookTokenSecretId.trim();
 		}
 
 		delete (merged as Record<string, unknown>).taskNotesFolder;

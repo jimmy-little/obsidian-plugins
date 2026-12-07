@@ -152,8 +152,10 @@ export interface FulcrumSettings {
 	 * app and widget use. No offline queue — this plugin never writes to Daybook.
 	 */
 	daybookEnabled: boolean;
+	/** Daybook server URL: shared by the timeline pane and the Daybook timer backend. */
 	daybookServerUrl: string;
-	daybookToken: string;
+	/** Obsidian secret (Settings → Secrets) holding the API token; never stored in data.json. */
+	daybookTokenSecretId: string;
 
 	/**
 	 * Jira Cloud credentials (Basic auth: email + API token — Cloud does not accept a bare Bearer
@@ -479,7 +481,7 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 
 	daybookEnabled: false,
 	daybookServerUrl: "http://localhost:8787",
-	daybookToken: "",
+	daybookTokenSecretId: "daybook-token",
 
 	jiraEmail: "",
 	jiraApiToken: "",

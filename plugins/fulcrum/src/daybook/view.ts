@@ -1,3 +1,4 @@
+import {readDaybookToken} from "./daybookAuth";
 import {ItemView, Notice, Platform, WorkspaceLeaf} from "obsidian";
 import type FulcrumPlugin from "../main";
 import {VIEW_DAYBOOK_TIMELINE} from "../fulcrum/constants";
@@ -86,7 +87,7 @@ export class DaybookTimelineView extends ItemView {
 	private client(): DaybookClient {
 		return new DaybookClient({
 			serverUrl: this.plugin.settings.daybookServerUrl,
-			token: this.plugin.settings.daybookToken,
+			token: readDaybookToken(this.plugin.app, this.plugin.settings),
 		});
 	}
 

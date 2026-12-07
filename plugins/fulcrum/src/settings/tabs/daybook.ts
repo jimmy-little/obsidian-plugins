@@ -1,4 +1,5 @@
-import {Notice, Platform, Setting} from "obsidian";
+import {Notice, Platform, SecretComponent, Setting} from "obsidian";
+import {hasSecretStorage, readDaybookToken, daybookSecretId} from "../../daybook/daybookAuth";
 import {daybookCalAvailable, daybookCalStatus, DaybookCalendarBridgeError} from "../../daybook/calendarBridge";
 import {DaybookClient} from "../../daybook/client";
 import {heading, settingsLead} from "../settingsHelpers";
@@ -32,21 +33,39 @@ export function renderDaybookTab(ctx: SettingsContext): void {
 			}),
 	);
 	const tokenRow = new Setting(containerEl).setName("Server token");
-	tokenRow.addText((tx) => {
-		tx.inputEl.type = "password";
-		tx.setPlaceholder("Bearer token").setValue(plugin.settings.daybookToken);
-		tx.onChange(async (v) => {
-			plugin.settings.daybookToken = v;
-			await plugin.saveSettings();
-		});
-	});
+	if (hasSecretStorage(plugin.app)) {
+		tokenRow.setDesc(
+			`Pick the secret that holds this device's Daybook token (default id "${daybookSecretId(plugin.settings)}"). ` +
+				"Create it under Settings → Secrets; it stays in Obsidian's keychain, not in the vault. " +
+				"Also used by the Daybook timer backend (Time tab).",
+		);
+		tokenRow.addComponent((el) =>
+			new SecretComponent(plugin.app, el)
+				.setValue(plugin.settings.daybookTokenSecretId)
+				.onChange(async (v) => {
+					plugin.settings.daybookTokenSecretId = v;
+					await plugin.saveSettings();
+				}),
+		);
+	} else {
+		tokenRow.setDesc(
+			"This version of Obsidian has no secret storage (needs 1.11.4 or newer). Update Obsidian to connect to Daybook.",
+		);
+	}
 	tokenRow.addButton((b) =>
 		b.setButtonText("Test connection").onClick(async () => {
 			b.setDisabled(true);
 			try {
+				const token = readDaybookToken(plugin.app, plugin.settings);
+				if (!token) {
+					new Notice(
+						`No token found: create a secret named "${daybookSecretId(plugin.settings)}" under Settings → Secrets.`,
+					);
+					return;
+				}
 				const client = new DaybookClient({
 					serverUrl: plugin.settings.daybookServerUrl,
-					token: plugin.settings.daybookToken,
+					token,
 				});
 				const ok = await client.checkHealth();
 				if (!ok) {
