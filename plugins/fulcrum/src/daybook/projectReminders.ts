@@ -1,3 +1,4 @@
+import {convertReminderToTaskNote} from "./reminderToTaskNote";
 import {Platform, setIcon} from "obsidian";
 import type {FulcrumHost} from "../fulcrum/pluginBridge";
 import type {IndexedProject} from "../fulcrum/types";
@@ -60,6 +61,7 @@ export function mountProjectReminders(el: HTMLElement, plugin: FulcrumHost, proj
 						showProject: false,
 						onChanged: load,
 						timer: plugin.timer?.control ?? null,
+						onConvert: (r, p) => convertReminderToTaskNote(plugin, r, p, bridge).then(() => load()),
 					},
 					{sections: true},
 				);

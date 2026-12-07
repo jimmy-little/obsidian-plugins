@@ -1,4 +1,5 @@
 <script lang="ts">
+	import {convertReminderToTaskNote} from "../daybook/reminderToTaskNote";
 	import type {WorkspaceLeaf} from "obsidian";
 	import {Notice, Platform} from "obsidian";
 	import {onDestroy, onMount} from "svelte";
@@ -180,6 +181,7 @@
 					openProject: (p) => void plugin.openProjectSummary(p.file.path),
 					onChanged: () => reloadReminders(),
 					timer: plugin.timer?.control ?? null,
+					onConvert: (r, p) => convertReminderToTaskNote(plugin, r, p, reminderBridge).then(() => reloadReminders()),
 				}),
 			);
 		};

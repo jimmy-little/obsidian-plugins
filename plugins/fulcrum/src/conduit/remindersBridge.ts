@@ -21,6 +21,8 @@ export interface RemindersBridge {
 	mirrorSync?(): Promise<void>;
 	/** Move into a section of its list (by uuid), a new section (by name), or out of any section. Syncs the mirror. */
 	setSection?(id: string, target: {sectionId: string} | {newSection: string} | null): Promise<void>;
+	/** Delete into Recently Deleted (restorable for 30 days), subtasks included. Syncs the mirror. */
+	trash?(id: string): Promise<void>;
 	create(opts: CreateReminderOptions): Promise<string>;
 	update(id: string, patch: UpdateReminderOptions): Promise<void>;
 	deleteReminder(id: string): Promise<void>;
@@ -161,6 +163,10 @@ export class HttpRemindersBridge implements RemindersBridge {
 			method: "POST",
 			body: JSON.stringify(target ?? {}),
 		});
+	}
+
+	trash(id: string): Promise<void> {
+		return this.request(`/reminders/${encodeURIComponent(id)}/trash`, {method: "POST"});
 	}
 
 	reopen(id: string): Promise<void> {

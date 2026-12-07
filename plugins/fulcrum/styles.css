@@ -11794,18 +11794,29 @@ a.fulcrum-task-card__reminder-link:hover {
 }
 
 /* Play / stop on reminder cards */
-.fulcrum-reminder-timer-btn {
+.fulcrum-reminder-timer-btn,
+.fulcrum-reminder-more-btn {
 	flex: none;
 	align-self: center;
 	color: var(--text-faint);
 }
-.fulcrum-task-card--reminder:hover .fulcrum-reminder-timer-btn {
+.fulcrum-reminder-more-btn {
+	opacity: 0;
+}
+.fulcrum-task-card--reminder:hover .fulcrum-reminder-more-btn,
+.fulcrum-reminder-more-btn:focus-visible,
+body.is-mobile .fulcrum-reminder-more-btn {
+	opacity: 1;
+}
+.fulcrum-task-card--reminder:hover .fulcrum-reminder-timer-btn,
+.fulcrum-task-card--reminder:hover .fulcrum-reminder-more-btn {
 	color: var(--text-muted);
 }
 .fulcrum-reminder-timer-btn.is-running {
 	color: var(--interactive-accent);
 }
-.fulcrum-reminder-timer-btn svg {
+.fulcrum-reminder-timer-btn svg,
+.fulcrum-reminder-more-btn svg {
 	width: 0.95em;
 	height: 0.95em;
 }

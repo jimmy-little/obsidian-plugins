@@ -159,6 +159,11 @@ struct HTTPHandlers {
 				)
 				return HTTPResponse(statusCode: .noContent)
 			}
+			if method == "POST" && action == "trash" {
+				// To Recently Deleted (restorable), not EventKit's permanent delete. Syncs the mirror.
+				try await mirror.trash(reminderUUID: id)
+				return HTTPResponse(statusCode: .noContent)
+			}
 			if method == "DELETE" && action.isEmpty {
 				try await bridge.deleteReminder(id: id)
 				return HTTPResponse(statusCode: .noContent)

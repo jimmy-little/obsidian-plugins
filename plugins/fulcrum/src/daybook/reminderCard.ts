@@ -1,6 +1,6 @@
 import {reminderTimerKey} from "../timer/daybookTimeStore";
 import type {TimerControl} from "../timer/timerControl";
-import {Notice, Platform, setIcon} from "obsidian";
+import {Menu, Notice, Platform, setIcon} from "obsidian";
 import type {App} from "obsidian";
 import type {FulcrumSettings} from "../fulcrum/settingsDefaults";
 import type {IndexedProject} from "../fulcrum/types";
@@ -30,6 +30,8 @@ export interface ReminderCardContext {
 	onChanged: () => void | Promise<void>;
 	/** Daybook timers (Daybook mode): adds a play/stop button. Null or absent = no button. */
 	timer?: TimerControl | null;
+	/** "Convert to TaskNote" (card menu); absent = not offered. */
+	onConvert?: (r: DaybookReminder, project: IndexedProject | null) => void | Promise<void>;
 }
 
 const TIMER_BUTTON_CLS = "fulcrum-reminder-timer-btn";
@@ -162,6 +164,39 @@ export function reminderCard(
 			timer.toggle({key, label: r.title, projectPath: project?.file.path ?? null});
 		});
 	}
+
+	// Card menu: the ⋯ button, or right-click anywhere on the card.
+	const showMenu = (ev: MouseEvent) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		const menu = new Menu();
+		if (ctx.onConvert && !r.completed) {
+			menu.addItem((i) =>
+				i
+					.setTitle("Convert to TaskNote")
+					.setIcon("file-plus")
+					.onClick(() => void ctx.onConvert?.(r, project)),
+			);
+		}
+		if (timer && !r.completed) {
+			const key = reminderTimerKey(r.uuid);
+			const running = timer.isRunning(key);
+			menu.addItem((i) =>
+				i
+					.setTitle(running ? "Stop timer" : "Start timer")
+					.setIcon(running ? "square" : "play")
+					.onClick(() => timer.toggle({key, label: r.title, projectPath: project?.file.path ?? null})),
+			);
+		}
+		menu.addItem((i) => i.setTitle("Open in Reminders").setIcon("external-link").onClick(() => window.open(r.reminders_url)));
+		menu.showAtMouseEvent(ev);
+	};
+	if (ctx.onConvert || timer) {
+		const more = main.createEl("button", {cls: ["clickable-icon", "fulcrum-reminder-more-btn"], attr: {"aria-label": "More"}});
+		setIcon(more, "more-horizontal");
+		more.addEventListener("click", showMenu);
+	}
+	card.addEventListener("contextmenu", showMenu);
 	const title = content.createDiv({
 		cls: "fulcrum-task-card__title",
 		attr: {role: "button", tabindex: "0", title: "Open in Reminders"},
