@@ -1,5 +1,12 @@
 <script lang="ts">
 	import type {WorkspaceLeaf} from "obsidian";
+	import {Notice, Platform} from "obsidian";
+	import {onMount} from "svelte";
+	import type {RemindersBridge} from "../conduit/remindersBridge";
+	import {readProjectListId} from "../conduit/mapping";
+	import {loadKanbanReminders, type KanbanReminders} from "../daybook/kanbanReminders";
+	import {reminderCard} from "../daybook/reminderCard";
+	import {applyReminderDropPlan, planReminderDrop, projectListIdFor} from "../fulcrum/kanban/reminderDrop";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {KanbanDimension, KanbanSwimlaneDimension} from "../fulcrum/settingsDefaults";
 	import {isDoneStatus, isProjectDone, parseDoneStatusSet} from "../fulcrum/settingsDefaults";
@@ -17,7 +24,7 @@
 	import {buildKanbanBoard, allColumnDefsForView} from "../fulcrum/kanban/buildBoard";
 	import {applyKanbanDrop, applyKanbanSidebarDrop} from "../fulcrum/kanban/applyDrop";
 	import {kanbanCellKey, kanbanProjectCardId, kanbanTaskCardId} from "../fulcrum/kanban/types";
-	import type {KanbanCard} from "../fulcrum/kanban/types";
+	import type {KanbanCard, KanbanReminderCard} from "../fulcrum/kanban/types";
 	import {
 		FULCRUM_CALENDAR_TASK_MIME,
 		findTaskByDragKey,
@@ -105,12 +112,106 @@
 		: plugin.settings);
 	$: projectDateSource = (void sRev, plugin.settings.kanbanProjectDateSource);
 
+	// Apple Reminders of the projects' linked lists (task boards only), from Daybook's mirror.
+	let kanbanReminders: KanbanReminders | null = null;
+	let reminderBridge: RemindersBridge | null = null;
+	let reminderLoadId = 0;
+	$: reminderProjects = effectiveKanbanView === "tasks" ? activeProjects : [];
+	$: reminderKey = (void sRev, reminderProjects
+		.map((p) => `${p.file.path}=${readProjectListId(plugin.app, p, plugin.settings) ?? ""}`)
+		.join("|"));
+	$: void reloadReminders(reminderKey);
+
+	async function reloadReminders(_key?: string): Promise<void> {
+		const id = ++reminderLoadId;
+		try {
+			const loaded = reminderProjects.length > 0 ? await loadKanbanReminders(plugin, reminderProjects) : null;
+			if (id === reminderLoadId) kanbanReminders = loaded;
+		} catch (e) {
+			console.warn("Fulcrum: couldn't load reminders for the board", e);
+			if (id === reminderLoadId) kanbanReminders = null;
+		}
+	}
+
+	onMount(() => {
+		if (Platform.isDesktopApp && plugin.settings.conduitEnabled) {
+			void plugin.getRemindersBridge().then((b) => (reminderBridge = b)).catch(() => undefined);
+		}
+	});
+
+	/** Draws a reminder with the shared task-card renderer (daybook/reminderCard.ts). */
+	function reminderCardEl(node: HTMLElement, card: KanbanReminderCard) {
+		const render = (c: KanbanReminderCard) => {
+			node.empty();
+			node.appendChild(
+				reminderCard(c.reminder, 0, c.subtaskCount, {
+					app: plugin.app,
+					bridge: reminderBridge,
+					projects: new Map(c.project ? [[c.reminder.list_uuid, c.project]] : []),
+					showProject: !filterProjectPath,
+					openProject: (p) => void plugin.openProjectSummary(p.file.path),
+					onChanged: () => reloadReminders(),
+				}),
+			);
+		};
+		render(card);
+		return {update: render};
+	}
+
+	/** A reminder dropped on another cell: its section, list or due date changes in Reminders. */
+	async function dropReminder(
+		card: KanbanReminderCard,
+		fromLane: string,
+		fromCol: string,
+		toLane: string,
+		toCol: string,
+	): Promise<void> {
+		const bridge = reminderBridge;
+		if (!bridge) return;
+		const steps: {dimension: KanbanDimension; id: string; label: string}[] = [];
+		if (swimlaneBy !== "none" && fromLane !== toLane) {
+			steps.push({dimension: swimlaneBy, id: toLane, label: board.lanes.find((l) => l.id === toLane)?.label ?? toLane});
+		}
+		if (fromCol !== toCol) {
+			steps.push({dimension: columnBy, id: toCol, label: board.columns.find((c) => c.id === toCol)?.label ?? toCol});
+		}
+		const busy = new Notice("Updating Reminders…", 0);
+		try {
+			for (const step of steps) {
+				const toProject = step.dimension === "project" ? activeProjects.find((p) => p.file.path === step.id) ?? null : null;
+				const plan = planReminderDrop({
+					card,
+					dimension: step.dimension,
+					toColumnId: step.id,
+					toColumnLabel: step.label,
+					settings: kanbanBuildSettings,
+					list: kanbanReminders?.lists.get(card.reminder.list_uuid) ?? null,
+					toProject,
+					toProjectListId: projectListIdFor(plugin.app, plugin.settings, toProject),
+				});
+				if (plan.kind === "refuse") {
+					new Notice(plan.message);
+					return;
+				}
+				await applyReminderDropPlan(bridge, card.reminder.uuid, plan);
+			}
+		} catch (e) {
+			console.error(e);
+			const msg = e instanceof Error ? e.message : String(e);
+			new Notice(msg.length < 160 ? msg : "Could not update the reminder.");
+		} finally {
+			busy.hide();
+			await reloadReminders();
+		}
+	}
+
 	$: board = buildKanbanBoard(
 		plugin.app,
 		kanbanBuildSettings,
 		kanbanSnapshot,
 		activeProjects,
 		openTasks,
+		effectiveKanbanView === "tasks" ? kanbanReminders?.cards ?? [] : [],
 	);
 
 	$: allColumnsForMenu = allColumnDefsForView(
@@ -258,6 +359,11 @@
 		laneId: string,
 		columnId: string,
 	): void {
+		if (card.kind === "reminder" && !reminderBridge) {
+			ev.preventDefault();
+			new Notice("Reminders can only be moved on the Mac running Fulcrum Bridge (turn it on under Apple Reminders).");
+			return;
+		}
 		draggedCard = {card, laneId, columnId};
 		ev.dataTransfer?.setData("application/x-fulcrum-kanban-card", card.id);
 		if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
@@ -337,6 +443,10 @@
 		const {card, laneId: fromLane, columnId: fromCol} = draggedCard;
 		draggedCard = null;
 		if (fromLane === laneId && fromCol === columnId && swimlaneBy === "none") return;
+		if (card.kind === "reminder") {
+			await dropReminder(card, fromLane, fromCol, laneId, columnId);
+			return;
+		}
 		try {
 			await applyKanbanDrop(
 				plugin,
@@ -695,6 +805,8 @@
 													openTaskCount={projectCounts.get(card.project.file.path)?.openTasks ?? 0}
 													upcomingMeetingCount={projectCounts.get(card.project.file.path)?.upcomingMeetings ?? 0}
 												/>
+											{:else if card.kind === "reminder"}
+												<div class="fulcrum-kanban__reminder" use:reminderCardEl={card}></div>
 											{:else}
 												<TaskCard
 													{plugin}

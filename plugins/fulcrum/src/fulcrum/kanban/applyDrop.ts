@@ -23,6 +23,10 @@ async function applyAxisChange(
 	target: KanbanAxisTarget,
 ): Promise<void> {
 	const ctx = {dimension: target.dimension, columnId: target.id};
+	if (card.kind === "reminder") {
+		// Reminders are written through Fulcrum Bridge (kanban/reminderDrop.ts), never the vault.
+		throw new Error("Reminder drops go through applyKanbanReminderDrop");
+	}
 	if (card.kind === "task") {
 		await applyKanbanTaskDrop(host.app, settings, card.task, ctx, snapshot);
 	} else {
