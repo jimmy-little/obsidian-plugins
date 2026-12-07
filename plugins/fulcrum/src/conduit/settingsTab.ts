@@ -11,32 +11,39 @@ export function displayConduitSettings(
 	plugin: FulcrumPlugin,
 	refresh?: () => void,
 ): void {
-	heading(containerEl, "Reminders sync");
-
-	if (!Platform.isMacOS) {
-		containerEl.createEl("p", {
-			text: "Apple Reminders two-way sync is available on macOS only.",
-			cls: "fulcrum-settings-lead",
-		});
-		return;
-	}
+	heading(containerEl, "Apple Reminders");
 
 	settingsLead(
 		containerEl,
-		"Two-way mirror between Fulcrum tasks (task notes and inline checkboxes on linked projects) and Apple Reminders via Fulcrum Bridge (EventKit). Mutually exclusive with OmniFocus. Recurring vault tasks and recurring Reminders are skipped. Connect a project from its menu, then Sync now. iPhone captures land in the vault after iCloud reaches this Mac.",
+		"Reminders stay in Apple Reminders. Fulcrum Bridge on the Mac mirrors them into Daybook, and fulcrum-reminders blocks show them from there on any device; nothing is copied into the vault. The bridge itself (macOS) is only needed to tick reminders off, link projects to lists and convert tasks.",
 	);
 
 	new Setting(containerEl)
-		.setName("Enable Reminders sync")
-		.setDesc("Requires Fulcrum Bridge with Reminders permission. Disables OmniFocus two-way sync.")
+		.setName("Block refresh (seconds)")
+		.setDesc("Auto-refresh fulcrum-reminders blocks. 0 = manual only.")
+		.addText((t) =>
+			t
+				.setValue(String(plugin.settings.remindersQueryRefreshSeconds))
+				.onChange(async (v) => {
+					plugin.settings.remindersQueryRefreshSeconds = Math.max(
+						0,
+						Number.parseInt(v, 10) || 0,
+					);
+					await plugin.saveSettings();
+				}),
+		);
+
+	if (!Platform.isMacOS) return;
+
+	new Setting(containerEl)
+		.setName("Use Fulcrum Bridge")
+		.setDesc("Requires Fulcrum Bridge with Reminders permission.")
 		.addToggle((tg) =>
 			tg.setValue(plugin.settings.conduitEnabled).onChange(async (v) => {
 				plugin.settings.conduitEnabled = v;
-				if (v) plugin.settings.omnifocusEnabled = false;
 				await plugin.saveSettings();
 				bumpSettingsRevision();
 				await plugin.restartConduit();
-				await plugin.restartOmniFocus();
 				refresh?.();
 			}),
 		);
@@ -67,28 +74,6 @@ export function displayConduitSettings(
 	);
 	textSetting(plugin, containerEl, "remindersBridgeToken", "Bridge token (optional)");
 
-	new Setting(containerEl)
-		.setName("Poll interval (seconds)")
-		.setDesc("0 = no interval. EventKit changes still wake sync every few seconds while enabled.")
-		.addText((t) =>
-			t.setValue(String(plugin.settings.remindersPollSeconds)).onChange(async (v) => {
-				const n = Number(v);
-				plugin.settings.remindersPollSeconds = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 30;
-				await plugin.saveSettings();
-				await plugin.restartConduit();
-			}),
-		);
-
-	new Setting(containerEl)
-		.setName("Pull default Reminders list")
-		.setDesc("Create vault task notes for incomplete items on the Mac default Reminders list that are not already linked.")
-		.addToggle((tg) =>
-			tg.setValue(plugin.settings.remindersSyncInbox).onChange(async (v) => {
-				plugin.settings.remindersSyncInbox = v;
-				await plugin.saveSettings();
-			}),
-		);
-
 	textSetting(
 		plugin,
 		containerEl,
@@ -106,21 +91,6 @@ export function displayConduitSettings(
 	);
 
 	new Setting(containerEl)
-		.setName("Query block refresh (seconds)")
-		.setDesc("Auto-refresh fulcrum-reminders blocks. 0 = manual only.")
-		.addText((t) =>
-			t
-				.setValue(String(plugin.settings.remindersQueryRefreshSeconds))
-				.onChange(async (v) => {
-					plugin.settings.remindersQueryRefreshSeconds = Math.max(
-						0,
-						Number.parseInt(v, 10) || 0,
-					);
-					await plugin.saveSettings();
-				}),
-		);
-
-	new Setting(containerEl)
 		.setName("Sync project colors to lists")
 		.setDesc("When setting a project's Reminders list, apply project color (best-effort in EventKit).")
 		.addToggle((tg) =>
@@ -134,7 +104,7 @@ export function displayConduitSettings(
 
 	heading(containerEl, "Migration from remctl / Conduit");
 	containerEl.createEl("p", {
-		text: "Optional: strip leftover obsidian:// links from Reminder notes. Join IDs (appleReminderId) are kept for two-way sync.",
+		text: "Optional: strip leftover obsidian:// links from Reminder notes.",
 		cls: "fulcrum-settings-lead",
 	});
 	new Setting(containerEl)
@@ -181,7 +151,6 @@ function textSetting(
 			await plugin.saveSettings();
 			if (key === "remindersBridgeUrl" || key === "remindersBridgeToken") {
 				plugin.conduit?.invalidateBridge();
-				plugin.remindersSync?.invalidate();
 			}
 		}),
 	);

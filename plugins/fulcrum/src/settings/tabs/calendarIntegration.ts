@@ -92,7 +92,7 @@ export function renderCalendarIntegrationSection(
 
 	new Setting(containerEl)
 		.setName("Enable Fulcrum Bridge")
-		.setDesc("Required for system calendar events in Forecast and Reminders integration. OmniFocus sync uses the same helper without this toggle.")
+		.setDesc("Required for system calendar events in Forecast and Reminders integration.")
 		.addToggle((tg) =>
 			tg.setValue(plugin.settings.conduitEnabled).onChange(async (v) => {
 				plugin.settings.conduitEnabled = v;
@@ -103,7 +103,7 @@ export function renderCalendarIntegrationSection(
 			}),
 		);
 
-	if (!plugin.settings.conduitEnabled && !plugin.settings.omnifocusEnabled) return;
+	if (!plugin.settings.conduitEnabled) return;
 
 	new Setting(containerEl)
 		.setName("Bridge URL")
@@ -113,7 +113,6 @@ export function renderCalendarIntegrationSection(
 				plugin.settings.remindersBridgeUrl = v;
 				await plugin.saveSettings();
 				plugin.conduit?.invalidateBridge();
-				plugin.remindersSync?.invalidate();
 			}),
 		);
 	new Setting(containerEl)
@@ -123,7 +122,6 @@ export function renderCalendarIntegrationSection(
 				plugin.settings.remindersBridgeToken = v;
 				await plugin.saveSettings();
 				plugin.conduit?.invalidateBridge();
-				plugin.remindersSync?.invalidate();
 			}),
 		);
 
@@ -138,7 +136,6 @@ export function renderCalendarIntegrationSection(
 					btn.setDisabled(true);
 					try {
 						plugin.conduit?.invalidateBridge();
-				plugin.remindersSync?.invalidate();
 						await plugin.conduitRunDoctor();
 						new Notice("Bridge connection OK.");
 						refresh?.();

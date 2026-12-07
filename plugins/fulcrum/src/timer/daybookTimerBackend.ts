@@ -37,6 +37,8 @@ export class DaybookTimerBackend {
 		 */
 		private readonly onChange: (paths: string[], source: "remote" | "local") => void,
 		private readonly now: () => number = Date.now,
+		/** The project note a note's time counts toward (sent with every write), or null. */
+		private readonly projectFor: (path: string) => string | null = () => null,
 	) {}
 
 	/** Entries on one note, oldest first (empty when none or not loaded yet). */
@@ -128,7 +130,7 @@ export class DaybookTimerBackend {
 
 	/** This device started, stopped or edited an entry: show it now and queue the write. */
 	saveEntry(path: string, entry: TimeEntry): void {
-		this.store.put(entry, path);
+		this.store.put(entry, path, this.projectFor(path));
 		const list = [...this.entriesFor(path)];
 		const i = list.findIndex((e) => e.id === entry.id);
 		if (i >= 0) list[i] = entry;

@@ -2031,32 +2031,10 @@ span.fulcrum-project-related-pill {
 	color: var(--text-normal);
 }
 
-.fulcrum-reminder-row {
-	display: flex;
-	align-items: flex-start;
-	gap: 0.45rem;
-	padding: 0.25rem 0;
-	border-bottom: 1px solid var(--background-modifier-border);
-}
 
-.fulcrum-reminder-row:last-child {
-	border-bottom: none;
-}
 
-.fulcrum-reminder-row--done .fulcrum-reminder-row__title {
-	text-decoration: line-through;
-	color: var(--text-muted);
-}
 
-.fulcrum-reminder-row__title {
-	font-size: var(--font-ui-small);
-}
 
-.fulcrum-reminder-row__meta {
-	font-size: var(--font-ui-smaller);
-	color: var(--text-muted);
-	margin-top: 0.1rem;
-}
 
 .fulcrum-reminder-query-error,
 .fulcrum-reminder-query__empty,
@@ -2071,6 +2049,18 @@ span.fulcrum-project-related-pill {
 	color: var(--text-faint);
 	margin-top: 0.35rem;
 }
+
+.fulcrum-reminder-query__updated--stale {
+	color: var(--text-warning);
+}
+
+
+
+
+
+
+
+
 
 .fulcrum-task-inline-pill__to-reminder {
 	display: inline-flex;
@@ -11133,4 +11123,130 @@ button.fulcrum-today__feed-body:focus-visible {
 	border-radius: 50%;
 	margin-right: 0.5em;
 	vertical-align: middle;
+}
+
+/* Apple Reminders drawn as task cards (daybook/reminderCard.ts) */
+.fulcrum-reminder-cards {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+}
+
+.fulcrum-reminder-cards__section {
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	padding: 0.5rem 0 0.1rem;
+}
+
+.fulcrum-reminder-cards__section:first-child {
+	padding-top: 0;
+}
+
+.fulcrum-task-card--reminder-subtask {
+	margin-left: 1.4rem;
+}
+
+.fulcrum-task-card--reminder .fulcrum-task-card__meta-icon {
+	display: inline-flex;
+}
+
+.fulcrum-task-card--reminder .fulcrum-task-card__meta-icon svg {
+	width: 100%;
+	height: 100%;
+}
+
+.fulcrum-task-card--reminder .fulcrum-task-card__status-dot.is-busy {
+	opacity: 0.5;
+	pointer-events: none;
+}
+
+.fulcrum-task-card__due--overdue {
+	color: var(--color-red);
+}
+
+.fulcrum-task-card__reminder-flag {
+	display: inline-flex;
+	color: var(--color-orange);
+	margin-left: 0.3rem;
+	vertical-align: middle;
+}
+
+.fulcrum-task-card__reminder-flag svg {
+	width: 0.85em;
+	height: 0.85em;
+}
+
+a.fulcrum-task-card__reminder-link {
+	color: var(--text-accent);
+	text-decoration: none;
+}
+
+a.fulcrum-task-card__reminder-link:hover {
+	text-decoration: underline;
+}
+
+.fulcrum-task-card__reminder-notes {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: pre-line;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	margin-top: 0.15rem;
+}
+
+.fulcrum-reminder-query .fulcrum-reminder-cards {
+	padding: 0.25rem 0;
+}
+
+/* Project Tasks tab: the linked list's reminders under the task list */
+.fulcrum-project-reminders {
+	margin-top: 1.25rem;
+}
+
+.fulcrum-project-reminders__head {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	margin-bottom: 0.5rem;
+	font-weight: var(--font-semibold);
+}
+
+.fulcrum-project-reminders__icon {
+	display: inline-flex;
+	color: var(--text-muted);
+}
+
+.fulcrum-project-reminders__count {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	font-weight: normal;
+}
+
+.fulcrum-project-reminders__refresh {
+	margin-left: auto;
+}
+
+/* Today: Apple Reminder rows */
+.fulcrum-today__feed-status--overdue .fulcrum-today__feed-progress {
+	color: var(--color-red);
+}
+
+.fulcrum-today__feed-status.is-busy {
+	opacity: 0.5;
+	pointer-events: none;
+}
+
+.fulcrum-today__feed-reminder-kind {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+
+.fulcrum-today__feed-reminder-kind svg {
+	width: 0.85em;
+	height: 0.85em;
 }

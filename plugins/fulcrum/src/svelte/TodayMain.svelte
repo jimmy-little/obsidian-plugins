@@ -7,6 +7,7 @@
 	import {
 		areaFilterState,
 		indexRevision,
+		reminderRevision,
 		settingsRevision,
 		viewProjectFilterPaths,
 	} from "../fulcrum/stores";
@@ -31,7 +32,10 @@
 		collectTodayChecklist,
 		mergeTodayDayEntries,
 	} from "../fulcrum/today/todayTasks";
-	import {buildTodayFeed, todayTaskFeedItem} from "../fulcrum/today/todayFeed";
+	import {buildTodayFeed, reminderFeedItem, todayTaskFeedItem} from "../fulcrum/today/todayFeed";
+	import {daybookConnection} from "../daybook/connection";
+	import {projectsByReminderList} from "../daybook/reminderCard";
+	import {DaybookRemindersClient, type DaybookReminder} from "../daybook/reminders";
 	import {fetchJiraTodayActivity} from "../fulcrum/jira/jiraClient";
 	import type {JiraActivityItem} from "../fulcrum/jira/jiraTypes";
 	import {partitionJiraItems} from "../fulcrum/jira/jiraDismiss";
@@ -75,6 +79,8 @@
 	let jiraError: string | null = null;
 	let jiraLoadId = 0;
 	let showDismissedJira = false;
+	let reminderRows: DaybookReminder[] = [];
+	let reminderLoadId = 0;
 
 	function takeCalendarLoadId(): number {
 		calendarLoadId += 1;
@@ -184,6 +190,7 @@
 		dailyNoteTitle: dailyFile?.basename.replace(/\.md$/i, "") ?? null,
 		dailyNotePath: dailyFile?.path ?? null,
 		jiraItems,
+		reminders: reminderItems,
 	});
 	/** Standing sidebar list: epic → children; comments nest under their issue when it is assigned. */
 	$: jiraSidebarRows = buildJiraSidebarFeed(jiraPartition.visible, jiraEpicByKey);
@@ -205,6 +212,49 @@
 		void plugin.settings.todayWeatherLocation;
 		void plugin.settings.todayWeatherUnits;
 		void refreshWeather();
+	}
+
+	// Apple Reminders from Daybook's mirror: due on the focal day (open or done), plus overdue on today.
+	$: reminderProjectByList = projectsByReminderList(plugin.app, plugin.settings, snapshot.projects);
+	$: reminderItems = reminderRows.map((r) => {
+		const p = reminderProjectByList.get(r.list_uuid);
+		return reminderFeedItem(r, focalDateIso, p ? {name: p.name, path: p.file.path} : null);
+	});
+	/** Right-column list: overdue first (oldest due first), then the day's, open before done. */
+	$: reminderList = [...reminderItems].sort((a, b) => {
+		if (!!a.overdue !== !!b.overdue) return a.overdue ? -1 : 1;
+		if (!!a.done !== !!b.done) return a.done ? 1 : -1;
+		const da = a.reminder?.due_at ?? a.reminder?.due_date ?? "";
+		const db = b.reminder?.due_at ?? b.reminder?.due_date ?? "";
+		return da.localeCompare(db) || a.title.localeCompare(b.title);
+	});
+
+	$: {
+		void $reminderRevision;
+		void sRev;
+		void focalDateIso;
+		void refreshReminders();
+	}
+
+	async function refreshReminders(): Promise<void> {
+		const id = ++reminderLoadId;
+		const client = DaybookRemindersClient.fromConnection(daybookConnection(plugin.app, plugin.settings));
+		if (!client) {
+			reminderRows = [];
+			return;
+		}
+		try {
+			const isToday = focalDateIso === todayLocalISODate();
+			const [day, overdue] = await Promise.all([
+				client.reminders({dueFrom: focalDateIso, dueTo: focalDateIso, status: "all"}),
+				isToday ? client.reminders({dueTo: addDaysIso(focalDateIso, -1), status: "open"}) : Promise.resolve([]),
+			]);
+			if (id !== reminderLoadId) return;
+			reminderRows = [...overdue, ...day];
+		} catch (e) {
+			console.warn("Fulcrum: couldn't load reminders for Today", e);
+			if (id === reminderLoadId) reminderRows = [];
+		}
 	}
 
 	$: {
@@ -306,7 +356,14 @@
 		const id = window.setInterval(() => {
 			nowTick += 1;
 		}, 30_000);
-		return () => window.clearInterval(id);
+		// Reminders change outside Obsidian (phone, Reminders.app): poll the mirror at the reminder-block
+		// refresh interval, or every 5 min when that's off (Today is meant to stay open).
+		const sec = plugin.settings.remindersQueryRefreshSeconds > 0 ? plugin.settings.remindersQueryRefreshSeconds : 300;
+		const rid = window.setInterval(() => void refreshReminders(), sec * 1000);
+		return () => {
+			window.clearInterval(id);
+			window.clearInterval(rid);
+		};
 	});
 
 	function onPickDay(iso: string): void {
@@ -457,6 +514,17 @@
 					</div>
 				{/if}
 			</div>
+
+			{#if reminderList.length > 0}
+				<div class="fulcrum-today__block">
+					<h2 class="fulcrum-today__block-title">Reminders</h2>
+					<div class="fulcrum-today__checklist">
+						{#each reminderList as item (item.key)}
+							<TodayFeedRow {plugin} {item} {hoverParentLeaf} {colorByProject} showClock={false} />
+						{/each}
+					</div>
+				</div>
+			{/if}
 
 			{#if checklist.outstanding.length > 0}
 				<div class="fulcrum-today__block">

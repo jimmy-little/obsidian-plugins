@@ -3,7 +3,7 @@ import Foundation
 
 struct HTTPHandlers {
 	let bridge: EventKitBridge
-	let omnifocus: OmniFocusBridge
+	let mirror: RemindersMirror
 
 	func route(_ request: HTTPRequest) async throws -> HTTPResponse {
 		let path = request.path
@@ -13,7 +13,6 @@ struct HTTPHandlers {
 			let auth = bridge.authorizationStatus()
 			let ok = (auth["reminders"] == "fullAccess" || auth["reminders"] == "authorized")
 				&& (auth["calendar"] == "fullAccess" || auth["calendar"] == "authorized")
-			let of = omnifocus.health(probeAutomation: false)
 			// Avoid EventKit queries while TCC prompts are outstanding — they can hang the handler.
 			let calendarCount: Int
 			if ok {
@@ -28,13 +27,17 @@ struct HTTPHandlers {
 					authorization: auth,
 					calendarCount: calendarCount,
 					remindersRevision: bridge.currentRevision(),
-					omnifocus: of
+					mirror: await mirror.currentStatus()
 				)
 			)
 		}
 
-		if let ofResponse = try await omnifocusRoute(path: path, method: method, request: request) {
-			return ofResponse
+		// Reminders → Daybook mirror (RemindersMirror.swift).
+		if path == "/mirror/status" && method == "GET" {
+			return jsonResponse(await mirror.currentStatus())
+		}
+		if path == "/mirror/sync" && method == "POST" {
+			return jsonResponse(await mirror.syncNow())
 		}
 
 		do {
@@ -146,6 +149,16 @@ struct HTTPHandlers {
 				try await bridge.complete(id: id, done: false)
 				return HTTPResponse(statusCode: .noContent)
 			}
+			if method == "POST" && action == "section" {
+				// {"sectionId": uuid} | {"newSection": name} | {} (no section). Through remctl (private API).
+				let body = try await readJsonBody(request)
+				try await mirror.setSection(
+					reminderUUID: id,
+					sectionUUID: body["sectionId"] as? String,
+					newSection: body["newSection"] as? String,
+				)
+				return HTTPResponse(statusCode: .noContent)
+			}
 			if method == "DELETE" && action.isEmpty {
 				try await bridge.deleteReminder(id: id)
 				return HTTPResponse(statusCode: .noContent)
@@ -153,79 +166,6 @@ struct HTTPHandlers {
 			if method == "PATCH" && action.isEmpty {
 				let body = try await readJsonBody(request)
 				try await bridge.editReminder(id: id, body: body)
-				return HTTPResponse(statusCode: .noContent)
-			}
-		}
-
-		return HTTPResponse(statusCode: .notFound, body: Data("Not found".utf8))
-	}
-
-	private func omnifocusRoute(path: String, method: String, request: HTTPRequest) async throws -> HTTPResponse? {
-		guard path == "/omnifocus" || path.hasPrefix("/omnifocus/") else { return nil }
-
-		if path == "/omnifocus/health" && method == "GET" {
-			let probe = boolQuery(request.query["probe"]) ?? false
-			return jsonResponse(omnifocus.health(probeAutomation: probe))
-		}
-		if path == "/omnifocus/projects" && method == "GET" {
-			return jsonResponse(["projects": try omnifocus.projects()])
-		}
-		if path == "/omnifocus/projects" && method == "POST" {
-			let body = try await readJsonBody(request)
-			let name = (body["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-			guard !name.isEmpty else {
-				return HTTPResponse(statusCode: .badRequest, body: Data("Missing project name".utf8))
-			}
-			let id = try omnifocus.createProject(name: name)
-			return jsonResponse(["id": id])
-		}
-		if path == "/omnifocus/tasks" && method == "GET" {
-			let projectId = emptyToNil(request.query["projectId"])
-			var projectIds: [String] = []
-			if let csv = emptyToNil(request.query["projectIds"]) {
-				projectIds = csv.split(separator: ",").map {
-					String($0).trimmingCharacters(in: .whitespacesAndNewlines)
-				}.filter { !$0.isEmpty }
-			}
-			let inbox = boolQuery(request.query["inbox"])
-			let completed = emptyToNil(request.query["completed"])
-			let tasks = try omnifocus.tasks(
-				projectId: projectId,
-				projectIds: projectIds.isEmpty ? nil : projectIds,
-				inbox: inbox,
-				completed: completed
-			)
-			return jsonResponse(["tasks": tasks])
-		}
-		if path == "/omnifocus/tasks" && method == "POST" {
-			let body = try await readJsonBody(request)
-			let id = try omnifocus.createTask(body: body)
-			return jsonResponse(["id": id])
-		}
-		if path == "/omnifocus/sync" && method == "POST" {
-			try omnifocus.synchronize()
-			return HTTPResponse(statusCode: .noContent)
-		}
-
-		if path.hasPrefix("/omnifocus/tasks/") {
-			let parts = path.split(separator: "/").map(String.init)
-			guard parts.count >= 3 else { return nil }
-			let id = parts[2]
-			guard !id.isEmpty else {
-				return HTTPResponse(statusCode: .badRequest, body: Data("Missing task id".utf8))
-			}
-			let action = parts.count > 3 ? parts[3] : ""
-			if method == "POST" && action == "complete" {
-				try omnifocus.updateTask(id: id, body: ["completed": true])
-				return HTTPResponse(statusCode: .noContent)
-			}
-			if method == "POST" && action == "reopen" {
-				try omnifocus.updateTask(id: id, body: ["completed": false])
-				return HTTPResponse(statusCode: .noContent)
-			}
-			if method == "PATCH" && action.isEmpty {
-				let body = try await readJsonBody(request)
-				try omnifocus.updateTask(id: id, body: body)
 				return HTTPResponse(statusCode: .noContent)
 			}
 		}

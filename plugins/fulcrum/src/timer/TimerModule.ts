@@ -1,4 +1,4 @@
-import {readDaybookToken} from "../daybook/daybookAuth";
+import {daybookConnection} from "../daybook/connection";
 import {
 	App,
 	MarkdownView,
@@ -195,12 +195,7 @@ export class TimerModule {
 	/** Start the Daybook store and the polling that keeps this device current. No-op in vault mode. */
 	private initDaybookBackend(): void {
 		if (this.settings.timerBackend !== "daybook") return;
-		// Connection details live on the Daybook settings tab (shared with the timeline pane).
-		const getConfig = () => {
-			const url = this.host.settings.daybookServerUrl.trim();
-			const token = readDaybookToken(this.app, this.host.settings);
-			return url && token ? {url, token} : null;
-		};
+		const getConfig = () => daybookConnection(this.app, this.host.settings);
 		if (!getConfig()) {
 			new Notice(
 				"Fulcrum: time entries are set to Daybook, but the server URL or token isn't set. Open Settings → Fulcrum → Daybook.",
@@ -238,10 +233,15 @@ export class TimerModule {
 			this.updateStatusBar();
 			if (status.state === "auth" && !warnedAuth) {
 				warnedAuth = true;
-				new Notice("Fulcrum: Daybook rejected the API token. Check the secret in Settings → Fulcrum → Daybook.", 12000);
+				new Notice("Fulcrum: Daybook rejected the API token. Check the secret in Settings → Fulcrum → Time → Daybook.", 12000);
 			}
 		});
-		this.daybook = new DaybookTimerBackend(store, (paths, source) => this.onDaybookEntriesChanged(paths, source));
+		this.daybook = new DaybookTimerBackend(
+			store,
+			(paths, source) => this.onDaybookEntriesChanged(paths, source),
+			Date.now,
+			(path) => this.projectPathForNote(path),
+		);
 		setTimerEntryProvider((path) => this.daybook?.entriesFor(path) ?? []);
 		this.register(() => {
 			setTimerEntryProvider(null);
@@ -1637,6 +1637,24 @@ export class TimerModule {
 		}
 		
 		return null;
+	}
+
+	/**
+	 * The project note a note's time counts toward, from the metadata cache (no file read, so it can run on
+	 * every timer write): a project note counts toward itself, any other note toward the note its project
+	 * field links to. Same answer as {@link resolveProjectLink}, which Daybook's one-time import mirrored.
+	 */
+	projectPathForNote(path: string): string | null {
+		if (this.host.vaultIndex.resolveProjectByPath(path)) return path;
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) return null;
+		const raw: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.projectKey];
+		const first = Array.isArray(raw) ? raw[0] : raw;
+		if (typeof first !== "string" || !first.trim() || this.isQuickStartPlaceholder(first)) return null;
+		const link = first.replace(/\[\[|\]\]/g, "").split("|")[0]!.trim();
+		const dest = this.app.metadataCache.getFirstLinkpathDest(link, file.path);
+		if (!(dest instanceof TFile)) return null;
+		return this.host.vaultIndex.resolveProjectByPath(dest.path)?.file.path ?? dest.path;
 	}
 
 	async resolveProjectLink(

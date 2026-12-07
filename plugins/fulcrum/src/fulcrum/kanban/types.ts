@@ -1,6 +1,7 @@
 import type {IndexedArea, IndexedProject, IndexedTask} from "../types";
+import type {DaybookReminder} from "../../daybook/reminders";
 
-export type KanbanCardKind = "project" | "task";
+export type KanbanCardKind = "project" | "task" | "reminder";
 
 export type KanbanProjectCard = {
 	kind: "project";
@@ -15,7 +16,18 @@ export type KanbanTaskCard = {
 	done: boolean;
 };
 
-export type KanbanCard = KanbanProjectCard | KanbanTaskCard;
+/** An open Apple Reminder (from Daybook's mirror) on a task board. Columns map to its list's sections. */
+export type KanbanReminderCard = {
+	kind: "reminder";
+	id: string;
+	reminder: DaybookReminder;
+	/** The project whose linked list holds it. */
+	project: IndexedProject | null;
+	/** Open subtasks (shown as a count; subtasks aren't cards of their own). */
+	subtaskCount: number;
+};
+
+export type KanbanCard = KanbanProjectCard | KanbanTaskCard | KanbanReminderCard;
 
 export type KanbanColumnDef = {
 	id: string;
@@ -49,6 +61,10 @@ export function kanbanCellKey(laneId: string, columnId: string): string {
 
 export function kanbanProjectCardId(project: IndexedProject): string {
 	return `p:${project.file.path}`;
+}
+
+export function kanbanReminderCardId(uuid: string): string {
+	return `r:${uuid}`;
 }
 
 export function kanbanTaskCardId(task: IndexedTask): string {

@@ -1,5 +1,4 @@
 import {Notice, Setting} from "obsidian";
-import {settingsLead} from "../settings/settingsHelpers";
 import type FulcrumPlugin from "../main";
 import type {TimerSettings} from "./settings";
 
@@ -13,11 +12,7 @@ async function saveTimer(plugin: FulcrumPlugin, patch: Partial<TimerSettings>): 
 	plugin.timer.invalidateQuickStartCachesForIntegration();
 }
 
-export function displayTimerSettings(
-	containerEl: HTMLElement,
-	plugin: FulcrumPlugin,
-	rerender?: () => void,
-): void {
+export function displayTimerSettings(containerEl: HTMLElement, plugin: FulcrumPlugin): void {
 	const timer = plugin.settings.timer;
 	const refresh = (): void => {
 		plugin.timer.invalidateQuickStartCachesForIntegration();
@@ -311,7 +306,7 @@ export function displayTimerSettings(
 	new Setting(containerEl)
 		.setName("Store time entries in")
 		.setDesc(
-			"Daybook keeps timers on your Daybook server (shared with the phone and the Mac app) instead of in note frontmatter. Reload the plugin after changing this. Needs the server URL and token set on the Daybook tab.",
+			"Daybook keeps timers on your Daybook server (shared with the phone and the Mac app) instead of in note frontmatter. Reload the plugin after changing this. Uses the connection under Settings → Fulcrum → Daybook.",
 		)
 		.addDropdown((dropdown) =>
 			dropdown
@@ -321,17 +316,8 @@ export function displayTimerSettings(
 				.onChange(async (value) => {
 					await saveTimer(plugin, {timerBackend: value === "daybook" ? "daybook" : "vault"});
 					new Notice("Reload Obsidian (or disable and re-enable Fulcrum) to apply the timer storage change.");
-					rerender?.();
 				}),
 		);
-
-	if (timer.timerBackend === "daybook") {
-		settingsLead(
-			containerEl,
-			"Daybook storage uses the server URL and token from the Daybook tab (Settings → Fulcrum → Daybook). " +
-				"Set them there; nothing to enter here.",
-		);
-	}
 
 	// Tabled: native macOS/iOS companion + widget bridge (companion/, timer/WidgetBridge.ts).
 	// Use command palette → "Open Floating Timers View" for a desktop pop-out instead.

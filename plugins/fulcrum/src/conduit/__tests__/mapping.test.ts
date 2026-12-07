@@ -10,48 +10,13 @@ vi.mock("obsidian", () => ({
 import {
 	isLegacyNumericReminderId,
 	parseRemindersOpenTarget,
-	readInlineReminderId,
 	readProjectRemindersOpenLink,
 	readYamlScalar,
-	reminderFingerprint,
 	remindersListOpenUrl,
-	withInlineReminderId,
 } from "../mapping";
-import {reminderSyncHash} from "../hash";
 import type {App} from "obsidian";
 import type {FulcrumSettings} from "../../fulcrum/settingsDefaults";
 import type {IndexedProject} from "../../fulcrum/types";
-
-describe("reminder mapping fingerprints", () => {
-	it("hashes reminders with null dates as empty", () => {
-		const fp = reminderFingerprint({
-			id: "abc",
-			title: "Inbox capture",
-			dueDate: null,
-			completed: false,
-			notes: "",
-			tags: [],
-			listId: undefined,
-		});
-		expect(fp.due).toBeNull();
-		expect(reminderSyncHash(fp)).toBe("Inbox capture\n\n0\n");
-	});
-});
-
-describe("inline reminder ids", () => {
-	it("appends and reads a comment id", () => {
-		const line = withInlineReminderId("- [ ] Ship release", "uuid-123");
-		expect(line).toContain("<!-- reminder-id: uuid-123 -->");
-		expect(readInlineReminderId(line)).toBe("uuid-123");
-	});
-
-	it("replaces an existing comment id", () => {
-		const first = withInlineReminderId("- [ ] Ship release", "aaa");
-		const next = withInlineReminderId(first, "bbb");
-		expect(readInlineReminderId(next)).toBe("bbb");
-		expect(next.match(/reminder-id/g)?.length).toBe(1);
-	});
-});
 
 describe("legacy remctl numeric ids", () => {
 	it("treats integer strings as unusable EventKit ids", () => {

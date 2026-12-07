@@ -1,3 +1,4 @@
+import {migrateDaybookTokenToSecret} from "./daybook/connection";
 import {
 	MarkdownRenderer,
 	Menu,
@@ -35,10 +36,7 @@ import {
 	VIEW_PROJECT_MANAGER,
 	VIEW_QUICK_START,
 	VIEW_TIMELINE,
-	VIEW_DAYBOOK_TIMELINE,
 } from "./fulcrum/constants";
-import {DaybookTimelineView} from "./daybook/view";
-import {revealOrCreateDaybookTimeline} from "./daybook/openDaybookTimeline";
 import {
 	AddMilestoneModal,
 	ChangeProjectStatusModal,
@@ -103,7 +101,6 @@ import {
 	registerLivePreviewLinkPillScan,
 } from "./fulcrum/inlineLinkPills";
 import {transformActivityPreviewDom} from "./fulcrum/activityPreviewDom";
-import {migrateLegacyDaybookToken} from "./daybook/daybookAuth";
 import {renderActivityTitleDom} from "./fulcrum/activityTitleDom";
 import {createPersonNoteFile} from "./fulcrum/createPersonNote";
 import {
@@ -142,17 +139,11 @@ import {openConnectRemindersListModal, clearProjectReminderList} from "./conduit
 import {ConduitService} from "./conduit/conduitService";
 import {registerReminderQueryBlock} from "./conduit/reminderQueryBlock";
 import {readProjectListId} from "./conduit/mapping";
-import {RemindersSyncService} from "./conduit/syncService";
 import {
 	convertInlineTaskToReminder,
 	convertTaskNoteToReminder,
 } from "./conduit/convertToReminder";
 import type {RemindersBridge} from "./conduit/remindersBridge";
-import {registerOmniFocusCommands} from "./omnifocus/commands";
-import {openConnectOmniFocusProjectModal} from "./omnifocus/connectProjectModal";
-import {OmniFocusClient} from "./omnifocus/client";
-import {readProjectOmniId} from "./omnifocus/mapping";
-import {clearProjectOmniFocusLink, OmniFocusSyncService} from "./omnifocus/syncService";
 import type {OrbitHost} from "./orbit/orbit/pluginHost";
 import {
 	appendPersonQuickNote as appendPersonQuickNoteImpl,
@@ -178,9 +169,9 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 	vaultIndex!: VaultIndex;
 	timer!: TimerModule;
 	conduit: ConduitService | null = null;
-	remindersSync: RemindersSyncService | null = null;
-	omnifocus: OmniFocusSyncService | null = null;
 	conduitConvertNoticeShown = false;
+	/** Set by loadSettings when it moved the Daybook token out of data.json; saved once after load. */
+	private daybookSettingsMigrated = false;
 	orbitHost!: OrbitHost;
 	/** Shared secret for the local Rostr update listener. Persisted beside settings. */
 	rostrBridgeToken = "";
@@ -194,6 +185,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		this.register(injectFulcrumPluginStyles(FULCRUM_PLUGIN_CSS));
 
 		await this.loadSettings();
+		if (this.daybookSettingsMigrated) await this.saveSettings();
 		initOrbitHost(this);
 		this.rostrBridge = new RostrBridge(this);
 		this.register(() => this.rostrBridge?.stop());
@@ -219,7 +211,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		this.registerView(VIEW_ACTIVE_TIMERS, (leaf) => new ActiveTimersView(leaf, this));
 		this.registerView(VIEW_QUICK_START, (leaf) => new QuickStartView(leaf, this));
 		this.registerView(VIEW_FLOATING_TIMERS, (leaf) => new FloatingTimersView(leaf, this));
-		this.registerView(VIEW_DAYBOOK_TIMELINE, (leaf) => new DaybookTimelineView(leaf, this));
 		registerOrbitViews(this);
 
 		try {
@@ -270,7 +261,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 					await this.vaultIndex.rebuild();
 					void maybeShowConduitConvertNotice(this, data);
 					void this.restartConduit();
-					void this.restartOmniFocus();
 				})();
 			});
 		});
@@ -345,13 +335,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			name: "Open Today",
 			callback: () => {
 				void this.openToday();
-			},
-		});
-		this.addCommand({
-			id: "open-daybook-timeline",
-			name: "Open Daybook timeline",
-			callback: () => {
-				void revealOrCreateDaybookTimeline(this.app);
 			},
 		});
 		this.addCommand({
@@ -478,7 +461,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		registerConduitCommands(this);
 		registerConduitMigrationCommands(this);
 		registerReminderQueryBlock(this);
-		registerOmniFocusCommands(this);
 
 		this.registerObsidianProtocolHandler(this.manifest.id, (params) => {
 			this.handleFulcrumOpenUri(params);
@@ -496,87 +478,15 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		this.vaultIndex.cancelScheduledRebuild();
 		this.conduit?.stop();
 		this.conduit = null;
-		this.remindersSync?.stop();
-		this.remindersSync = null;
-		this.omnifocus?.stop();
-		this.omnifocus = null;
 		void this.timer?.onunload();
-	}
-
-	async restartOmniFocus(): Promise<void> {
-		this.omnifocus?.stop();
-		this.omnifocus = null;
-		if (!OmniFocusSyncService.canRun(this.settings)) return;
-		this.omnifocus = new OmniFocusSyncService(this);
-		await this.omnifocus.start();
-	}
-
-	omnifocusCanSync(): boolean {
-		return OmniFocusSyncService.canRun(this.settings);
-	}
-
-	omnifocusIsProjectConnected(projectPath: string): boolean {
-		if (this.omnifocus?.isProjectLinked(projectPath)) return true;
-		const project = this.vaultIndex.resolveProjectByPath(projectPath);
-		if (!project) return false;
-		return !!readProjectOmniId(this.app, project, this.settings);
-	}
-
-	async omnifocusConnectProject(projectPath: string): Promise<void> {
-		if (!OmniFocusSyncService.canRun(this.settings)) {
-			new Notice("Enable OmniFocus sync in Fulcrum settings (macOS only).");
-			return;
-		}
-		const project = this.vaultIndex.resolveProjectByPath(projectPath);
-		if (!project) {
-			new Notice("Project not found.");
-			return;
-		}
-		try {
-			const client = OmniFocusClient.fromSettings(this.settings);
-			const projects = await client.projects();
-			openConnectOmniFocusProjectModal(this, project, client, projects);
-		} catch (e) {
-			const msg = e instanceof Error ? e.message : String(e);
-			new Notice(`Could not load OmniFocus projects: ${msg}`);
-		}
-	}
-
-	async omnifocusClearProject(projectPath: string): Promise<void> {
-		if (!OmniFocusSyncService.canRun(this.settings)) return;
-		try {
-			await clearProjectOmniFocusLink(this, projectPath);
-		} catch (e) {
-			const msg = e instanceof Error ? e.message : String(e);
-			new Notice(`Could not clear OmniFocus project: ${msg}`);
-		}
-	}
-
-	async omnifocusSyncNow(opts?: {projectPath?: string; projectOmniId?: string}): Promise<void> {
-		if (!OmniFocusSyncService.canRun(this.settings)) {
-			new Notice("Enable OmniFocus sync in Fulcrum settings (macOS only).");
-			return;
-		}
-		const svc = this.omnifocus ?? new OmniFocusSyncService(this);
-		this.omnifocus = svc;
-		await svc.tick({force: true, notify: true, ...opts});
-	}
-
-	async omnifocusRunDoctor(): Promise<void> {
-		const svc = this.omnifocus ?? new OmniFocusSyncService(this);
-		await svc.runDoctor();
 	}
 
 	async restartConduit(): Promise<void> {
 		this.conduit?.stop();
 		this.conduit = null;
-		this.remindersSync?.stop();
-		this.remindersSync = null;
 		if (!ConduitService.canRun(this.settings)) return;
 		this.conduit = new ConduitService(this);
 		await this.conduit.start();
-		this.remindersSync = new RemindersSyncService(this);
-		await this.remindersSync.start();
 	}
 
 	async notifyConduitProjectCompleted(_projectPath: string): Promise<void> {
@@ -629,7 +539,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (!ConduitService.canRun(this.settings)) return;
 		try {
 			await clearProjectReminderList(this, projectPath);
-			this.remindersSync?.forgetLinkedList(projectPath);
 			const svc = this.conduit ?? new ConduitService(this);
 			await svc.refreshRemindersListCache();
 		} catch (e) {
@@ -651,16 +560,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		} else if (task.source === "taskNote") {
 			await convertTaskNoteToReminder(this, bridge, task, lists);
 		}
-	}
-
-	async remindersSyncNow(opts?: {projectPath?: string; listId?: string}): Promise<void> {
-		if (!RemindersSyncService.canRun(this.settings)) {
-			new Notice("Enable Reminders sync in Fulcrum settings (macOS only).");
-			return;
-		}
-		const svc = this.remindersSync ?? new RemindersSyncService(this);
-		this.remindersSync = svc;
-		await svc.tick({force: true, notify: true, ...opts});
 	}
 
 	private whenMetadataCacheReady(fn: () => void): void {
@@ -846,30 +745,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			merged.taskSourceMode = l && a ? "both" : l ? "taskNotes" : a ? "obsidianTasks" : "both";
 		}
 
-		// Earlier builds stored the Daybook token in plaintext; move it into Obsidian's secret store.
-		if (migrateLegacyDaybookToken(this.app, merged, loaded.daybookToken)) {
-			delete (merged as Record<string, unknown>).daybookToken;
-		} else if (merged.daybookToken === "") {
-			delete (merged as Record<string, unknown>).daybookToken;
-		}
-
-		// The timer backend used to keep its own Daybook URL / secret id; adopt them once.
-		const legacyTimer = (loaded.timer ?? {}) as {daybookUrl?: unknown; daybookTokenSecretId?: unknown};
-		if (
-			typeof legacyTimer.daybookUrl === "string" &&
-			legacyTimer.daybookUrl.trim() &&
-			typeof loaded.daybookServerUrl !== "string"
-		) {
-			merged.daybookServerUrl = legacyTimer.daybookUrl.trim();
-		}
-		if (
-			typeof legacyTimer.daybookTokenSecretId === "string" &&
-			legacyTimer.daybookTokenSecretId.trim() &&
-			typeof loaded.daybookTokenSecretId !== "string"
-		) {
-			merged.daybookTokenSecretId = legacyTimer.daybookTokenSecretId.trim();
-		}
-
 		delete (merged as Record<string, unknown>).taskNotesFolder;
 		delete (merged as Record<string, unknown>).taskNotesEnabled;
 		delete (merged as Record<string, unknown>).inlineTasksEnabled;
@@ -1004,24 +879,6 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (typeof merged.appleReminderIdField !== "string" || !merged.appleReminderIdField.trim()) {
 			merged.appleReminderIdField = DEFAULT_SETTINGS.appleReminderIdField;
 		}
-		if (
-			typeof merged.appleReminderSyncHashField !== "string" ||
-			!merged.appleReminderSyncHashField.trim()
-		) {
-			merged.appleReminderSyncHashField = DEFAULT_SETTINGS.appleReminderSyncHashField;
-		}
-		if (
-			typeof merged.appleReminderSyncedAtField !== "string" ||
-			!merged.appleReminderSyncedAtField.trim()
-		) {
-			merged.appleReminderSyncedAtField = DEFAULT_SETTINGS.appleReminderSyncedAtField;
-		}
-		if (typeof merged.remindersPollSeconds !== "number") {
-			merged.remindersPollSeconds = DEFAULT_SETTINGS.remindersPollSeconds;
-		}
-		if (typeof merged.remindersSyncInbox !== "boolean") {
-			merged.remindersSyncInbox = DEFAULT_SETTINGS.remindersSyncInbox;
-		}
 		if (typeof merged.taskNotesArchiveFolder !== "string") {
 			merged.taskNotesArchiveFolder = DEFAULT_SETTINGS.taskNotesArchiveFolder;
 		}
@@ -1043,37 +900,18 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		if (typeof merged.forecastShowSystemCalendars !== "boolean") {
 			merged.forecastShowSystemCalendars = DEFAULT_SETTINGS.forecastShowSystemCalendars;
 		}
-		if (typeof merged.omnifocusEnabled !== "boolean") {
-			merged.omnifocusEnabled = DEFAULT_SETTINGS.omnifocusEnabled;
-		}
-		if (typeof merged.omnifocusBridgeUrl !== "string") {
-			merged.omnifocusBridgeUrl = DEFAULT_SETTINGS.omnifocusBridgeUrl;
-		}
-		if (typeof merged.omnifocusProjectIdField !== "string" || !merged.omnifocusProjectIdField.trim()) {
-			merged.omnifocusProjectIdField = DEFAULT_SETTINGS.omnifocusProjectIdField;
-		}
-		if (typeof merged.omnifocusTaskIdField !== "string" || !merged.omnifocusTaskIdField.trim()) {
-			merged.omnifocusTaskIdField = DEFAULT_SETTINGS.omnifocusTaskIdField;
-		}
-		if (typeof merged.omnifocusSyncedAtField !== "string" || !merged.omnifocusSyncedAtField.trim()) {
-			merged.omnifocusSyncedAtField = DEFAULT_SETTINGS.omnifocusSyncedAtField;
-		}
-		if (typeof merged.omnifocusSyncHashField !== "string" || !merged.omnifocusSyncHashField.trim()) {
-			merged.omnifocusSyncHashField = DEFAULT_SETTINGS.omnifocusSyncHashField;
-		}
-		if (typeof merged.omnifocusPollSeconds !== "number") {
-			merged.omnifocusPollSeconds = DEFAULT_SETTINGS.omnifocusPollSeconds;
-		}
-		if (typeof merged.omnifocusSyncInbox !== "boolean") {
-			merged.omnifocusSyncInbox = DEFAULT_SETTINGS.omnifocusSyncInbox;
-		}
-		if (merged.omnifocusEnabled && merged.conduitEnabled) {
-			merged.conduitEnabled = false;
-		}
 		if (typeof merged.worldClocks !== "string") {
 			merged.worldClocks = DEFAULT_SETTINGS.worldClocks;
 		}
 		delete (merged as Record<string, unknown>).conduitSyncOverrides;
+		// Removed integrations: OmniFocus, and the two-way Reminders ↔ TaskNotes sync (Reminders now come
+		// from Daybook's mirror). Drop their saved settings.
+		for (const key of Object.keys(merged)) {
+			if (key.startsWith("omnifocus")) delete (merged as Record<string, unknown>)[key];
+		}
+		for (const key of ["appleReminderSyncHashField", "appleReminderSyncedAtField", "remindersPollSeconds", "remindersSyncInbox"]) {
+			delete (merged as Record<string, unknown>)[key];
+		}
 		if (
 			merged.calendarViewMode !== "month" &&
 			merged.calendarViewMode !== "workWeek" &&
@@ -1183,6 +1021,7 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 				? (loaded.timer as Partial<typeof DEFAULT_SETTINGS.timer>)
 				: undefined,
 		);
+		this.mergeDaybookConnectionSettings(loaded);
 		if (
 			this.settings.timeModeTab !== "overview" &&
 			this.settings.timeModeTab !== "sessions"
@@ -1197,6 +1036,45 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 		}
 		if ((this.settings.timeModeTab as string) === "quickStart") {
 			this.settings.timeModeTab = "overview";
+		}
+	}
+
+	/**
+	 * Fold the two old Daybook connections (Integrations: URL + plain-text token; Time: URL + secret id)
+	 * into the single `daybookServerUrl` + `daybookTokenSecretId`. A plain-text token moves into this
+	 * device's secret storage and is dropped from data.json only once it's safely there.
+	 */
+	private mergeDaybookConnectionSettings(loaded: Record<string, unknown>): void {
+		const s = this.settings as FulcrumSettings & Record<string, unknown>;
+		const timer = this.settings.timer as typeof this.settings.timer & Record<string, unknown>;
+		const timerUrl = typeof timer.daybookUrl === "string" ? timer.daybookUrl.trim() : "";
+		const timerSecret = typeof timer.daybookTokenSecretId === "string" ? timer.daybookTokenSecretId.trim() : "";
+		if (typeof loaded.daybookServerUrl !== "string" || !loaded.daybookServerUrl.trim() ||
+			loaded.daybookServerUrl.trim() === "http://localhost:8787") {
+			s.daybookServerUrl = timerUrl;
+		}
+		if (typeof loaded.daybookTokenSecretId !== "string" && timerSecret) {
+			s.daybookTokenSecretId = timerSecret;
+		}
+		delete timer.daybookUrl;
+		delete timer.daybookTokenSecretId;
+		delete s.daybookEnabled;
+
+		const plain = typeof s.daybookToken === "string" ? s.daybookToken : "";
+		if (!plain.trim()) {
+			delete s.daybookToken;
+			return;
+		}
+		const result = migrateDaybookTokenToSecret(this.app, s.daybookTokenSecretId, plain);
+		if (result === "moved" || result === "already-present") {
+			delete s.daybookToken;
+			this.daybookSettingsMigrated = true;
+		} else if (result === "conflict") {
+			new Notice(
+				`Fulcrum: the Daybook token saved in settings differs from the "${s.daybookTokenSecretId}" secret. ` +
+					"Pick the right secret under Settings → Fulcrum → Daybook; the old token is kept until then.",
+				15000,
+			);
 		}
 	}
 

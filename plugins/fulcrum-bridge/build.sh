@@ -40,7 +40,8 @@ mkdir -p "$APP/Contents/MacOS"
 cp "$BIN" "$APP/Contents/MacOS/FulcrumBridge"
 cp Sources/FulcrumBridge/Info.plist "$APP/Contents/Info.plist"
 chmod +x "$APP/Contents/MacOS/FulcrumBridge"
-codesign --force --sign - "$APP" 2>/dev/null || true
+# A stable local certificate, so Reminders/Calendar permission survives rebuilds (scripts/signing.sh).
+"$(dirname "$0")/scripts/signing.sh" sign "$APP"
 
 echo ""
 echo "Built binary: $(pwd)/$BIN"

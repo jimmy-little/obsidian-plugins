@@ -14,7 +14,7 @@
 		toggleViewProjectFilterPath,
 	} from "../fulcrum/stores";
 	import {buildAreaLifeModeMap, filterProjectsByAreaFocus} from "../fulcrum/utils/areaFocusFilter";
-	import {parseDoneStatusSet, isProjectDone, isProjectActive, parseList} from "../fulcrum/settingsDefaults";
+	import {parseDoneStatusSet, isProjectDone, parseList} from "../fulcrum/settingsDefaults";
 	import type {IndexedArea, IndexedProject} from "../fulcrum/types";
 	import {collectOpenTasks} from "../fulcrum/tasks/horizonTasks";
 	import {buildProjectSidebarCounts} from "../fulcrum/utils/projectSidebarCounts";
@@ -99,10 +99,11 @@
 	/** Per-project counts for sidebar notifications. */
 	$: projectCounts = buildProjectSidebarCounts(snapshot, doneTask);
 	$: activeProjectRaw = (void sRev, (() => {
+		// Every project that isn't done, in filter mode too: the boards show tasks and reminders of all of
+		// them, so a filter listing only "active" statuses hid projects the board shows (an ONGOING project
+		// with reminders but no open tasknotes never appeared). The status facet below still narrows it.
 		const listed = filterProjectsByAreaFocus(
-			snapshot.projects.filter((p) =>
-				projectFilterMode ? isProjectActive(p, plugin.settings) : !isProjectDone(p, plugin.settings),
-			),
+			snapshot.projects.filter((p) => !isProjectDone(p, plugin.settings)),
 			areaFilter,
 			lifeModeMap,
 		);

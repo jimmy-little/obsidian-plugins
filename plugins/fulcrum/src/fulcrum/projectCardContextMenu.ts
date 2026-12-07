@@ -86,27 +86,6 @@ export function showFulcrumProjectCardContextMenu(
 		});
 	});
 
-	if (host.omnifocusCanSync()) {
-		menu.addSeparator();
-		if (host.omnifocusIsProjectConnected(projectPath)) {
-			menu.addItem((item) => {
-				item.setTitle("Clear OmniFocus project");
-				item.setIcon("unlink");
-				item.onClick(() => {
-					void host.omnifocusClearProject(projectPath);
-				});
-			});
-		} else {
-			menu.addItem((item) => {
-				item.setTitle("Link OmniFocus project…");
-				item.setIcon("list-checks");
-				item.onClick(() => {
-					void host.omnifocusConnectProject(projectPath);
-				});
-			});
-		}
-	}
-
 	if (host.conduitCanSync()) {
 		if (host.conduitIsProjectConnected(projectPath)) {
 			menu.addItem((item) => {

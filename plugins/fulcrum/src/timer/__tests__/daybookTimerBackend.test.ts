@@ -15,7 +15,7 @@ const row = (id: string, note: string, start: string, end: string | null, label 
 	id, note_path: note, label, started_at: start, ended_at: end, tags: [],
 });
 
-function setup(initial: DaybookTimeRow[]) {
+function setup(initial: DaybookTimeRow[], projectFor?: (path: string) => string | null) {
 	let rows = initial;
 	let online = true;
 	let saved: PendingOp[] = [];
@@ -42,9 +42,9 @@ function setup(initial: DaybookTimeRow[]) {
 	const changes: string[][] = [];
 	const sources: string[] = [];
 	let t = 1_000_000;
-	const backend = new DaybookTimerBackend(store, (p, src) => { changes.push(p); sources.push(src); }, () => t);
+	const backend = new DaybookTimerBackend(store, (p, src) => { changes.push(p); sources.push(src); }, () => t, projectFor);
 	return {
-		backend, store, changes, sources, requests,
+		backend, store, changes, sources, requests, saved: () => saved,
 		setRows: (r: DaybookTimeRow[]) => { rows = r; },
 		setOnline: (v: boolean) => { online = v; },
 		advance: (ms: number) => { t += ms; },
@@ -211,5 +211,19 @@ describe("DaybookTimerBackend.syncNote", () => {
 		h.backend.syncNote(N1, [{...e, endTime: Date.parse("2026-12-02T10:30:00Z"), duration: 1_800_000}]);
 		expect(h.store.pending).toBe(1);
 		expect(h.backend.entriesFor(N1)[0]!.endTime).toBe(Date.parse("2026-12-02T10:30:00Z"));
+	});
+});
+
+describe("DaybookTimerBackend projects", () => {
+	it("sends the note's project with every write, and null when it has none", async () => {
+		const h = setup([], (path) => (path === N1 ? "40 Projects/P/P.md" : null));
+		h.setOnline(false); // keep the writes queued so they can be inspected
+		await h.backend.ensureLoaded();
+		h.backend.saveEntry(N1, entry({id: A}));
+		h.backend.saveEntry(N2, entry({id: B}));
+		const bodies = Object.fromEntries(
+			h.saved().flatMap((op) => (op.kind === "put" ? [[op.id, op.body.project_path]] : [])),
+		);
+		expect(bodies).toEqual({[A]: "40 Projects/P/P.md", [B]: null});
 	});
 });

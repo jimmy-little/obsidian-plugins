@@ -61,7 +61,7 @@ export function isInlineTaskLineInScope(filePath: string, settings: FulcrumSetti
 	);
 }
 
-/** Remove HTML comments (e.g. OmniFocus `<!-- omnifocus-id: … -->`) from visible text. */
+/** Remove HTML comments (e.g. sync ids like `<!-- reminder-id: … -->`) from visible text. */
 export function stripHtmlComments(text: string): string {
 	return text.replace(/<!--[\s\S]*?-->/g, " ");
 }

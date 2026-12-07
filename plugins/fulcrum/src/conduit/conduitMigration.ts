@@ -32,15 +32,15 @@ class ConduitConvertNoticeModal extends Modal {
 
 	onOpen(): void {
 		const {contentEl, titleEl} = this;
-		titleEl.setText("Reminders: two-way EventKit sync");
+		titleEl.setText("Reminders now live in Apple Reminders");
 		contentEl.createEl("p", {
-			text: "Fulcrum now mirrors linked project tasks with Apple Reminders through Fulcrum Bridge (EventKit). remctl is no longer used.",
+			text: "Fulcrum no longer copies Reminders into task notes. Reminders stay in Apple Reminders; Daybook mirrors them and fulcrum-reminders blocks show them on any device.",
 		});
 		contentEl.createEl("p", {
-			text: "On a project: Set Reminders list… then Reminders: Sync now. Captures on iPhone appear in the vault after iCloud reaches this Mac.",
+			text: "On a project: Set Reminders list…, then add a fulcrum-reminders block with project: this.",
 		});
 		contentEl.createEl("p", {
-			text: "Convert actions remain for unlinked lists (for example shopping). Query blocks still show live Reminders.",
+			text: "Convert to Reminder moves a vault task into the project\u2019s list (or your inbox list).",
 			cls: "fulcrum-muted",
 		});
 		const row = contentEl.createDiv({cls: "modal-button-container"});

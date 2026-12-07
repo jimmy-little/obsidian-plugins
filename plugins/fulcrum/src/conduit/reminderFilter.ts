@@ -1,4 +1,5 @@
 import type {FulcrumReminder} from "./types";
+import type {DaybookReminder} from "../daybook/reminders";
 import {todayLocalISODate} from "../fulcrum/utils/dates";
 
 export interface ReminderQueryConfig {
@@ -8,8 +9,15 @@ export interface ReminderQueryConfig {
 	list?: string;
 	listId?: string;
 	completed?: boolean;
+	/** `completed: all` — open and completed together. */
+	includeCompleted?: boolean;
 	search?: string;
 	limit?: number;
+	/** `this` = the project of the note the block is in; otherwise a project name. Uses its linked list. */
+	project?: string;
+	/** Section name (Reminders sections), case-insensitive. */
+	section?: string;
+	flagged?: boolean;
 }
 
 const KEY_VALUE = /^\s*([a-z][\w-]*)\s*:\s*(.+)$/i;
@@ -51,11 +59,24 @@ export function parseReminderQueryConfig(source: string): ReminderQueryConfig | 
 				hasFilter = true;
 				break;
 			case "completed":
-				config.completed = /^(true|1|yes)$/i.test(raw);
+				if (/^all$/i.test(raw)) config.includeCompleted = true;
+				else config.completed = /^(true|1|yes)$/i.test(raw);
 				hasFilter = true;
 				break;
 			case "search":
 				config.search = raw;
+				hasFilter = true;
+				break;
+			case "project":
+				config.project = raw.replace(/^\[\[|\]\]$/g, "").trim();
+				hasFilter = true;
+				break;
+			case "section":
+				config.section = raw;
+				hasFilter = true;
+				break;
+			case "flagged":
+				config.flagged = /^(true|1|yes)$/i.test(raw);
 				hasFilter = true;
 				break;
 			case "limit":
@@ -184,5 +205,44 @@ export function summarizeReminderQuery(config: ReminderQueryConfig): string {
 	if (config.completed === false) parts.push("open");
 	if (config.completed === true) parts.push("completed");
 	if (config.search) parts.push(`search: ${config.search}`);
+	if (config.project) parts.push(config.project === "this" ? "this project" : `project: ${config.project}`);
+	if (config.section) parts.push(`section: ${config.section}`);
+	if (config.flagged) parts.push("flagged");
 	return parts.length > 0 ? parts.join(" · ") : "all reminders";
+}
+
+/**
+ * The same filter for rows from Daybook's mirror. The server already applied list, all-of tags, search
+ * and open/completed; this adds what it doesn't do: relative due dates, list by name, any-of tags and
+ * section. With a due filter, rows sort by due date (as before); otherwise they keep Reminders' order.
+ */
+export function filterDaybookReminders(rows: DaybookReminder[], config: ReminderQueryConfig): DaybookReminder[] {
+	let out = rows;
+	if (config.due) {
+		const due = config.due;
+		out = out.filter((r) => matchesDue({dueDate: r.due_date, completed: r.completed} as FulcrumReminder, due));
+	}
+	if (!config.listId && config.list) {
+		const name = config.list.trim().toLowerCase();
+		out = out.filter((r) => r.list.toLowerCase() === name);
+	}
+	if (config.tags?.length) {
+		out = out.filter((r) => {
+			const tags = r.tags.map((t) => t.toLowerCase());
+			return config.tags!.some((t) => tags.includes(t));
+		});
+	}
+	if (config.section) {
+		const name = config.section.trim().toLowerCase();
+		out = out.filter((r) => (r.section ?? "").toLowerCase() === name);
+	}
+	if (config.due) {
+		out = [...out].sort((a, b) => {
+			const ad = a.due_date ?? "9999-99-99";
+			const bd = b.due_date ?? "9999-99-99";
+			return ad !== bd ? ad.localeCompare(bd) : a.title.localeCompare(b.title);
+		});
+	}
+	if (config.limit != null && config.limit > 0) out = out.slice(0, config.limit);
+	return out;
 }

@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 		let menu = NSMenu()
 		menu.addItem(menuItem("Health Check…", #selector(healthCheck)))
+		menu.addItem(menuItem("Sync Reminders to Daybook", #selector(syncMirror)))
 		menu.addItem(.separator())
 		menu.addItem(menuItem("Restart Bridge", #selector(restartBridge)))
 		menu.addItem(menuItem("Kill Bridge", #selector(killBridge)))
@@ -48,6 +49,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 				alert.messageText = "Fulcrum Bridge"
 				alert.informativeText = summary
 				alert.alertStyle = summary.contains("healthy") ? .informational : .warning
+				alert.addButton(withTitle: "OK")
+				alert.runModal()
+			}
+		}
+	}
+
+	@objc private func syncMirror() {
+		Task {
+			let status = await BridgeServer.shared.mirror.syncNow()
+			await MainActor.run {
+				let alert = NSAlert()
+				alert.messageText = "Reminders → Daybook"
+				alert.informativeText = HealthClient.mirrorSummary(status)
+				alert.alertStyle = status.ok == true ? .informational : .warning
 				alert.addButton(withTitle: "OK")
 				alert.runModal()
 			}

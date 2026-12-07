@@ -66,7 +66,8 @@ echo "==> Installing app to ${INSTALL_APP}..."
 mkdir -p "$(dirname "$INSTALL_APP")"
 rm -rf "$INSTALL_APP"
 ditto "$SRC_APP" "$INSTALL_APP"
-codesign --force --sign - "$INSTALL_APP" 2>/dev/null || true
+# Already signed by build.sh with the local certificate; re-signing ad hoc here would undo that.
+codesign --verify --strict "$INSTALL_APP"
 
 mkdir -p "$LOG_DIR" "$HOME/Library/LaunchAgents"
 EXEC="$INSTALL_APP/Contents/MacOS/FulcrumBridge"
@@ -121,8 +122,8 @@ EOF
 
 echo "==> Loading LaunchAgent ${LABEL}..."
 launchctl bootstrap "$DOMAIN" "$PLIST"
+# RunAtLoad starts it. A kickstart here as well could start a second wrapper that opens a second app.
 launchctl enable "${DOMAIN}/${LABEL}"
-launchctl kickstart -k "${DOMAIN}/${LABEL}"
 
 echo "==> Waiting for Fulcrum Bridge..."
 for _ in 1 2 3 4 5; do
@@ -132,7 +133,7 @@ for _ in 1 2 3 4 5; do
 		echo ""
 		echo "Installed. Starts automatically at login and restarts on crash."
 		echo "Stop daemon:    $ROOT/uninstall-daemon.sh"
-		echo "Restart daemon: launchctl kickstart -k ${DOMAIN}/${LABEL}"
+		echo "Restart:        pkill -x FulcrumBridge   (launchd reopens it; kickstart only restarts the wrapper)"
 		exit 0
 	fi
 	sleep 1

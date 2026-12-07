@@ -1,9 +1,6 @@
 import type {App, TFile} from "obsidian";
 import type {FulcrumSettings} from "../fulcrum/settingsDefaults";
-import {isDoneStatus, parseDoneStatusSet} from "../fulcrum/settingsDefaults";
-import type {IndexedProject, IndexedTask} from "../fulcrum/types";
-import {reminderSyncHash} from "./hash";
-import type {FulcrumReminder, RemindersSyncFingerprint} from "./types";
+import type {IndexedProject} from "../fulcrum/types";
 
 export function projectListIdField(settings: FulcrumSettings): string {
 	return settings.conduitReminderListIdField.trim() || "appleReminderListId";
@@ -11,14 +8,6 @@ export function projectListIdField(settings: FulcrumSettings): string {
 
 export function reminderIdField(settings: FulcrumSettings): string {
 	return settings.appleReminderIdField.trim() || "appleReminderId";
-}
-
-export function reminderSyncHashField(settings: FulcrumSettings): string {
-	return settings.appleReminderSyncHashField.trim() || "appleReminderSyncHash";
-}
-
-export function reminderSyncedAtField(settings: FulcrumSettings): string {
-	return settings.appleReminderSyncedAtField.trim() || "appleReminderSyncedAt";
 }
 
 function fmString(fm: Record<string, unknown> | undefined, key: string): string | null {
@@ -105,91 +94,7 @@ export async function writeProjectListId(
 	});
 }
 
-const INLINE_REMINDER_ID_RE = /<!--\s*reminder-id:\s*([^\s>]+)\s*-->/i;
-
-export function readInlineReminderId(line: string): string | null {
-	const m = line.match(INLINE_REMINDER_ID_RE);
-	return m?.[1]?.trim() || null;
-}
-
-export function withInlineReminderId(line: string, id: string): string {
-	if (INLINE_REMINDER_ID_RE.test(line)) {
-		return line.replace(INLINE_REMINDER_ID_RE, `<!-- reminder-id: ${id} -->`);
-	}
-	return `${line.replace(/\s+$/, "")} <!-- reminder-id: ${id} -->`;
-}
-
 /** remctl stored numeric ids that cannot look up EventKit items. */
 export function isLegacyNumericReminderId(id: string | null | undefined): boolean {
 	return !!id && /^\d+$/.test(id.trim());
-}
-
-export function readTaskReminderId(
-	app: App,
-	task: IndexedTask,
-	settings: FulcrumSettings,
-): string | null {
-	const id = fmString(readFrontmatter(app, task.file), reminderIdField(settings));
-	if (!id || isLegacyNumericReminderId(id)) return null;
-	return id;
-}
-
-export function readStoredReminderHash(
-	app: App,
-	file: TFile,
-	settings: FulcrumSettings,
-): string | null {
-	return fmString(readFrontmatter(app, file), reminderSyncHashField(settings));
-}
-
-export function vaultTaskFingerprint(
-	app: App,
-	task: IndexedTask,
-	settings: FulcrumSettings,
-	listId: string | null,
-): RemindersSyncFingerprint {
-	const done = parseDoneStatusSet(settings.taskDoneStatuses);
-	return {
-		title: task.title,
-		due: task.dueDate ?? null,
-		completed: isDoneStatus(task.status, done),
-		listId,
-	};
-}
-
-export function reminderFingerprint(rem: FulcrumReminder): RemindersSyncFingerprint {
-	return {
-		title: rem.title,
-		due: rem.dueDate ?? null,
-		completed: rem.completed,
-		listId: rem.listId ?? null,
-	};
-}
-
-export function vaultTaskReminderHash(
-	app: App,
-	task: IndexedTask,
-	settings: FulcrumSettings,
-	listId: string | null,
-): string {
-	return reminderSyncHash(vaultTaskFingerprint(app, task, settings, listId));
-}
-
-export async function writeTaskReminderSyncMeta(
-	app: App,
-	file: TFile,
-	settings: FulcrumSettings,
-	opts: {id?: string | null; hash: string},
-): Promise<void> {
-	const idKey = reminderIdField(settings);
-	const hashKey = reminderSyncHashField(settings);
-	const atKey = reminderSyncedAtField(settings);
-	await app.fileManager.processFrontMatter(file, (fm) => {
-		if (opts.id !== undefined) {
-			if (opts.id) fm[idKey] = opts.id;
-			else delete fm[idKey];
-		}
-		fm[hashKey] = opts.hash;
-		fm[atKey] = new Date().toISOString();
-	});
 }

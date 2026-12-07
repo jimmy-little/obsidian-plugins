@@ -6,7 +6,7 @@ final class BridgeServer: @unchecked Sendable {
 	static let port: UInt16 = 9247
 
 	private let bridge = EventKitBridge()
-	private let omnifocus = OmniFocusBridge()
+	private(set) lazy var mirror = RemindersMirror(bridge: bridge)
 	private var serverTask: Task<Void, Never>?
 	private(set) var lastError: String?
 
@@ -41,7 +41,7 @@ final class BridgeServer: @unchecked Sendable {
 	private func runServer() async {
 		do {
 			guard !Task.isCancelled else { return }
-			let handlers = HTTPHandlers(bridge: bridge, omnifocus: omnifocus)
+			let handlers = HTTPHandlers(bridge: bridge, mirror: mirror)
 			let server = HTTPServer(port: Self.port) { request in
 				do {
 					return try await handlers.route(request)
@@ -61,6 +61,7 @@ final class BridgeServer: @unchecked Sendable {
 				}
 			}
 			fputs("Fulcrum Bridge listening on http://127.0.0.1:\(Self.port)\n", stderr)
+			await mirror.start()
 			try await server.run()
 		} catch is CancellationError {
 			return

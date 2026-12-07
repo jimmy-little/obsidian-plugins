@@ -41,7 +41,6 @@ export class ConduitService {
 	}
 
 	isProjectConnected(projectPath: string): boolean {
-		if (this.plugin.remindersSync?.isProjectLinked(projectPath)) return true;
 		const project = findProjectByPath(this.plugin.vaultIndex.getSnapshot().projects, projectPath);
 		if (!project) return false;
 		return !!readProjectListId(this.plugin.app, project, this.plugin.settings);

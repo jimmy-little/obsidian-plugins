@@ -147,14 +147,10 @@ export interface FulcrumSettings {
 	taskNotesHttpApiToken: string;
 
 	/**
-	 * Daybook unified timeline (docs/notes/unified-timeline-design.md, in the Daybook repo): a
-	 * read-only pane over GET /v1/timeline/range. Bearer-token auth, same scheme the Daybook phone
-	 * app and widget use. No offline queue — this plugin never writes to Daybook.
+	 * The one Daybook server connection (reminder blocks, Daybook timers, Today). The token lives in
+	 * Obsidian secret storage under `daybookTokenSecretId`, never in data.json. See daybook/connection.ts.
 	 */
-	daybookEnabled: boolean;
-	/** Daybook server URL: shared by the timeline pane and the Daybook timer backend. */
 	daybookServerUrl: string;
-	/** Obsidian secret (Settings → Secrets) holding the API token; never stored in data.json. */
 	daybookTokenSecretId: string;
 
 	/**
@@ -349,10 +345,6 @@ export interface FulcrumSettings {
 	remindersBridgeUrl: string;
 	remindersBridgeToken: string;
 	appleReminderIdField: string;
-	appleReminderSyncHashField: string;
-	appleReminderSyncedAtField: string;
-	remindersPollSeconds: number;
-	remindersSyncInbox: boolean;
 	taskNotesArchiveFolder: string;
 	remindersQueryRefreshSeconds: number;
 	/** Project header pill: open Apple Reminders or GoodTask for a linked list. */
@@ -369,16 +361,6 @@ export interface FulcrumSettings {
 	 * Example: `Washington|America/New_York,Paris|Europe/Paris,HOME|`
 	 */
 	worldClocks: string;
-
-	/** Two-way OmniFocus sync (mutually exclusive with Reminders task backend). */
-	omnifocusEnabled: boolean;
-	omnifocusBridgeUrl: string;
-	omnifocusProjectIdField: string;
-	omnifocusTaskIdField: string;
-	omnifocusSyncedAtField: string;
-	omnifocusSyncHashField: string;
-	omnifocusPollSeconds: number;
-	omnifocusSyncInbox: boolean;
 
 	/** Quick note themes for project page segmented submit (emoji, type, journal). */
 	quickNoteThemes: QuickNoteTheme[];
@@ -479,8 +461,7 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	taskNotesHttpApiBaseUrl: "http://localhost:8080",
 	taskNotesHttpApiToken: "",
 
-	daybookEnabled: false,
-	daybookServerUrl: "http://localhost:8787",
+	daybookServerUrl: "",
 	daybookTokenSecretId: "daybook-token",
 
 	jiraEmail: "",
@@ -599,10 +580,6 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	remindersBridgeUrl: "http://127.0.0.1:9247",
 	remindersBridgeToken: "",
 	appleReminderIdField: "appleReminderId",
-	appleReminderSyncHashField: "appleReminderSyncHash",
-	appleReminderSyncedAtField: "appleReminderSyncedAt",
-	remindersPollSeconds: 30,
-	remindersSyncInbox: false,
 	taskNotesArchiveFolder: "35 Tasks/TaskNotes/Archive",
 	remindersQueryRefreshSeconds: 0,
 	remindersOpenTarget: "reminders",
@@ -612,21 +589,12 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	forecastShowSystemCalendars: true,
 	worldClocks: "Washington|America/New_York,Paris|Europe/Paris,HOME|",
 
-	omnifocusEnabled: false,
-	omnifocusBridgeUrl: "http://127.0.0.1:9247",
-	omnifocusProjectIdField: "omnifocusProjectId",
-	omnifocusTaskIdField: "omnifocusTaskId",
-	omnifocusSyncedAtField: "omnifocusSyncedAt",
-	omnifocusSyncHashField: "omnifocusSyncHash",
-	omnifocusPollSeconds: 30,
-	omnifocusSyncInbox: false,
-
 	quickNoteThemes: [...DEFAULT_QUICK_NOTE_THEMES],
 };
 
-/** Calendar overlay can use the same local HTTP bridge as Reminders or OmniFocus. */
-export function fulcrumBridgeEnabled(s: Pick<FulcrumSettings, "conduitEnabled" | "omnifocusEnabled">): boolean {
-	return s.conduitEnabled || s.omnifocusEnabled;
+/** Calendar overlay uses the same local HTTP bridge as Reminders. */
+export function fulcrumBridgeEnabled(s: Pick<FulcrumSettings, "conduitEnabled">): boolean {
+	return s.conduitEnabled;
 }
 
 export function parseList(s: string): string[] {

@@ -14,7 +14,7 @@
 	import {showFulcrumTaskContextMenu} from "../fulcrum/taskContextMenu";
 	import {showJiraRowContextMenu} from "../fulcrum/jira/jiraContextMenu";
 	import {jiraIssueTypeIcon} from "../fulcrum/jira/jiraHierarchy";
-	import {setCalendarTaskDragActive, timerRevision} from "../fulcrum/stores";
+	import {bumpReminderRevision, setCalendarTaskDragActive, timerRevision} from "../fulcrum/stores";
 	import {
 		FULCRUM_CALENDAR_TASK_MIME,
 		calendarTaskDragKey,
@@ -100,6 +100,8 @@
 				return jiraIssueTypeIcon(row.issueTypeName);
 			case "jiraComment":
 				return "message-square";
+			case "reminder":
+				return "bell";
 			default:
 				return "dot";
 		}
@@ -160,6 +162,34 @@
 	function onBodyClick(): void {
 		if (!canOpen) return;
 		openItem();
+	}
+
+	let reminderBusy = false;
+
+	/** Complete / reopen in Reminders through Fulcrum Bridge, then push the change to Daybook. */
+	async function onReminderStatusClick(ev: Event): Promise<void> {
+		ev.preventDefault();
+		ev.stopPropagation();
+		const r = item.reminder;
+		if (!r || reminderBusy) return;
+		if (!Platform.isDesktopApp || !plugin.settings.conduitEnabled) {
+			new Notice("Tick it off in Reminders (changes go through Fulcrum Bridge on the Mac).");
+			return;
+		}
+		reminderBusy = true;
+		try {
+			const bridge = await plugin.getRemindersBridge();
+			if (r.completed) await bridge.reopen(r.uuid);
+			else await bridge.complete(r.uuid);
+			await bridge.mirrorSync?.().catch(() => undefined);
+			bumpReminderRevision();
+		} catch (e) {
+			console.error(e);
+			const msg = e instanceof Error ? e.message : String(e);
+			new Notice(msg.length < 120 ? msg : "Could not update the reminder.");
+		} finally {
+			reminderBusy = false;
+		}
 	}
 
 	function onStatusClick(ev: MouseEvent): void {
@@ -315,6 +345,23 @@
 					<span class="fulcrum-today__feed-progress" use:bindStatusIcon={"circle"} aria-hidden="true"></span>
 				{/if}
 			</button>
+		{:else if item.kind === "reminder"}
+			<button
+				type="button"
+				class="fulcrum-today__feed-status fulcrum-today__feed-status--reminder"
+				class:fulcrum-today__feed-status--done={done}
+				class:fulcrum-today__feed-status--overdue={item.overdue === true}
+				class:is-busy={reminderBusy}
+				aria-label={done ? "Reopen in Reminders" : "Complete in Reminders"}
+				title={done ? "Reopen in Reminders" : "Complete in Reminders"}
+				on:click={onReminderStatusClick}
+			>
+				{#if done}
+					<span class="fulcrum-today__feed-check" aria-hidden="true">✓</span>
+				{:else}
+					<span class="fulcrum-today__feed-progress" use:bindStatusIcon={"circle"} aria-hidden="true"></span>
+				{/if}
+			</button>
 		{:else}
 			<span class="fulcrum-today__feed-icon" use:bindFeedIcon={item} aria-hidden="true"></span>
 		{/if}
@@ -356,6 +403,9 @@
 			</div>
 		{/if}
 		<span class="fulcrum-today__feed-meta">
+			{#if item.kind === "reminder"}
+				<span class="fulcrum-today__feed-reminder-kind" use:bindFeedIcon={item} title="Apple Reminder" aria-hidden="true"></span>
+			{/if}
 			{#if timeMeta}
 				<span class="fulcrum-today__feed-duration">{timeMeta}</span>
 			{/if}

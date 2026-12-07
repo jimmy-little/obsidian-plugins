@@ -108,11 +108,6 @@ async function readTaskNoteBody(app: App, file: TFile): Promise<string> {
 	return content.trim();
 }
 
-function projectIsRemindersLinked(host: FulcrumHost, projectFile: TFile | null): boolean {
-	if (!projectFile) return false;
-	return host.conduitIsProjectConnected(projectFile.path);
-}
-
 export async function convertInlineTaskToReminder(
 	host: FulcrumHost,
 	bridge: RemindersBridge,
@@ -121,10 +116,6 @@ export async function convertInlineTaskToReminder(
 ): Promise<boolean> {
 	if (task.source !== "inline" || task.line == null) {
 		new Notice("Only inline tasks can be converted to Reminders.");
-		return false;
-	}
-	if (projectIsRemindersLinked(host, task.projectFile)) {
-		new Notice("This project is linked to Reminders — tasks sync automatically. Use Reminders: Sync now.");
 		return false;
 	}
 	const content = await host.app.vault.read(task.file);
@@ -180,10 +171,6 @@ export async function convertTaskNoteToReminder(
 ): Promise<boolean> {
 	if (task.source !== "taskNote") {
 		new Notice("Only task notes can use this action.");
-		return false;
-	}
-	if (projectIsRemindersLinked(host, task.projectFile)) {
-		new Notice("This project is linked to Reminders — tasks sync automatically. Use Reminders: Sync now.");
 		return false;
 	}
 
