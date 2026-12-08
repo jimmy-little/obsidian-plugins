@@ -607,13 +607,13 @@
 		</section>
 	{/if}
 
-	{#if orgUpPaths.length > 0 || orgDownPaths.length > 0}
-		<section class="orbit-section orbit-org">
-			<h2 class="orbit-section__title">Org</h2>
-			<div class="orbit-org__grid">
+	{#if orgUpPaths.length > 0 || orgDownPaths.length > 0 || commonlyWorksWith.length > 0}
+		<section class="orbit-section orbit-org" aria-label="Organization">
+			<h2 class="orbit-section__title">Organization</h2>
+			<div class="orbit-org__grid" class:orbit-org__grid--no-manager={orgUpPaths.length === 0}>
 				{#if orgUpPaths.length > 0}
 					<div class="orbit-org__col orbit-org__col--up">
-						<span class="orbit-org__label">Reports to</span>
+						<span class="orbit-org__label">Manager</span>
 						<div class="orbit-org__up-cards">
 							{#each orgUpPaths as o (o.key)}
 								<OrbitPersonCard
@@ -629,43 +629,44 @@
 						</div>
 					</div>
 				{/if}
-				{#if orgDownPaths.length > 0}
-					<div class="orbit-org__col orbit-org__col--down">
-						<span class="orbit-org__label">Direct reports</span>
-						<div class="orbit-org__card-grid">
-							{#each orgDownPaths as o (o.key)}
-								<OrbitPersonCard
-									displayName={o.displayName}
-									position={o.position}
-									avatarSrc={o.avatarSrc}
-									isGhost={o.isGhost}
-									layout="horizontal"
-									title={o.isGhost ? "Create person note" : undefined}
-									on:click={() => void onOrgPillClick(o)}
-								/>
-							{/each}
+				<div class="orbit-org__col orbit-org__col--main">
+					{#if orgDownPaths.length > 0}
+						<div class="orbit-org__group">
+							<span class="orbit-org__label">Direct reports</span>
+							<div class="orbit-org__card-grid">
+								{#each orgDownPaths as o (o.key)}
+									<OrbitPersonCard
+										displayName={o.displayName}
+										position={o.position}
+										avatarSrc={o.avatarSrc}
+										isGhost={o.isGhost}
+										layout="horizontal"
+										title={o.isGhost ? "Create person note" : undefined}
+										on:click={() => void onOrgPillClick(o)}
+									/>
+								{/each}
+							</div>
 						</div>
-					</div>
-				{/if}
-			</div>
-		</section>
-	{/if}
-
-	{#if commonlyWorksWith.length > 0}
-		<section class="orbit-section orbit-works-with" aria-label="Commonly works with">
-			<h2 class="orbit-section__title">Commonly works with</h2>
-			<div class="orbit-org__card-grid">
-				{#each commonlyWorksWith as o (o.key)}
-					<OrbitPersonCard
-						displayName={o.displayName}
-						position={o.position}
-						avatarSrc={o.avatarSrc}
-						isGhost={o.isGhost}
-						layout="horizontal"
-						title={o.isGhost ? "Create person note" : undefined}
-						on:click={() => void onOrgPillClick(o)}
-					/>
-				{/each}
+					{/if}
+					{#if commonlyWorksWith.length > 0}
+						<div class="orbit-org__group">
+							<span class="orbit-org__label">{displayName} works with</span>
+							<div class="orbit-org__card-grid">
+								{#each commonlyWorksWith as o (o.key)}
+									<OrbitPersonCard
+										displayName={o.displayName}
+										position={o.position}
+										avatarSrc={o.avatarSrc}
+										isGhost={o.isGhost}
+										layout="horizontal"
+										title={o.isGhost ? "Create person note" : undefined}
+										on:click={() => void onOrgPillClick(o)}
+									/>
+								{/each}
+							</div>
+						</div>
+					{/if}
+				</div>
 			</div>
 		</section>
 	{/if}
@@ -1011,22 +1012,38 @@
 		font-weight: 600;
 		font-size: var(--font-ui-small);
 	}
+	/* Organization block, laid out like Teams: manager on the left, a divider, then the people who work with them. */
 	.orbit-org__grid {
 		display: grid;
-		grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
-		gap: 1rem 1.25rem;
+		grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr);
 		align-items: start;
+	}
+	.orbit-org__grid--no-manager {
+		grid-template-columns: minmax(0, 1fr);
 	}
 	.orbit-org__col {
 		display: flex;
 		flex-direction: column;
-		align-items: stretch;
-		gap: 0.45rem;
 		min-width: 0;
 	}
 	.orbit-org__col--up {
-		padding-right: 1rem;
+		gap: 1rem;
+		align-self: stretch;
+		padding-right: 1.5rem;
 		border-right: 1px solid color-mix(in srgb, var(--background-modifier-border) 80%, transparent);
+	}
+	.orbit-org__col--main {
+		gap: 1.75rem;
+		padding-left: 1.5rem;
+	}
+	.orbit-org__grid--no-manager .orbit-org__col--main {
+		padding-left: 0;
+	}
+	.orbit-org__group {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		min-width: 0;
 	}
 	.orbit-org__label {
 		font-size: var(--font-ui-smaller);
@@ -1035,12 +1052,12 @@
 	.orbit-org__up-cards {
 		display: flex;
 		flex-direction: column;
-		gap: 0.5rem;
+		gap: 0.75rem;
 	}
 	.orbit-org__card-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
-		gap: 0.35rem 0.75rem;
+		grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+		gap: 1.25rem 1.5rem;
 		align-items: start;
 	}
 	@media (max-width: 540px) {
@@ -1049,13 +1066,14 @@
 		}
 		.orbit-org__col--up {
 			padding-right: 0;
+			padding-bottom: 1rem;
 			border-right: none;
-			padding-bottom: 0.75rem;
 			border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 80%, transparent);
 		}
-	}
-	.orbit-works-with {
-		margin-top: 1.25rem;
+		.orbit-org__col--main {
+			padding-left: 0;
+			padding-top: 1rem;
+		}
 	}
 	.orbit-activity-feed__count {
 		margin: 0 0 0.5rem;

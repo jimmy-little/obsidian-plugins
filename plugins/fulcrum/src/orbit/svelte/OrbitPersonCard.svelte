@@ -50,11 +50,11 @@
 	.orbit-person-card {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 0.75rem;
 		width: 100%;
 		min-width: 0;
 		margin: 0;
-		padding: 0.15rem 0;
+		padding: 0.25rem 0.5rem;
 		border: none;
 		border-radius: var(--radius-s, 6px);
 		background: transparent;
@@ -84,25 +84,30 @@
 		display: flex;
 		flex-direction: column;
 		justify-content: center;
-		gap: 0.1rem;
-		min-height: calc(1.25em * 2 + 0.1rem);
+		gap: 0.15rem;
 	}
 	.orbit-person-card--vertical {
 		flex-direction: column;
 		align-items: center;
 		text-align: center;
-		padding: 0.25rem 0.35rem 0.35rem;
+		gap: 0.6rem;
+		padding: 0.25rem 0;
 	}
 	.orbit-person-card--vertical .orbit-person-card__text {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 0.12rem;
+		gap: 0.25rem;
 		width: 100%;
+	}
+	/* The manager's title is long (Teams wraps it over a few lines), so let it. */
+	.orbit-person-card--vertical .orbit-person-card__position {
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
 	}
 	.orbit-person-card__name {
 		font-size: var(--font-ui-small);
-		font-weight: 700;
+		font-weight: 600;
 		line-height: 1.25;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -112,7 +117,7 @@
 		line-clamp: 1;
 	}
 	.orbit-person-card__position {
-		font-size: calc(var(--font-ui-smaller) - 1px);
+		font-size: var(--font-ui-smaller);
 		font-weight: 400;
 		color: var(--text-muted);
 		line-height: 1.25;
