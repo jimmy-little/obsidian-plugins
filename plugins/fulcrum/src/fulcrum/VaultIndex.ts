@@ -1092,18 +1092,27 @@ export class VaultIndex {
 			s.taskTrackedMinutesField,
 		);
 
+		const trackedMinutesByPath: Record<string, number> = {};
+		const countTracked = (path: string, minutes: number): void => {
+			if (minutes > 0) trackedMinutesByPath[path] = (trackedMinutesByPath[path] ?? 0) + minutes;
+		};
+		countTracked(projectPath, projectSelfMinutes);
+
 		let taskTracked = 0;
 		for (const t of rollupTasks) {
 			const tfm = this.app.metadataCache.getFileCache(t.file)?.frontmatter as
 				| Record<string, unknown>
 				| undefined;
-			taskTracked += readTrackedMinutesFromFm(tfm, s.taskTrackedMinutesField);
+			const minutes = readTrackedMinutesFromFm(tfm, s.taskTrackedMinutesField);
+			taskTracked += minutes;
+			countTracked(t.file.path, minutes);
 		}
 
 		let atomicSum = 0;
 		const atomicPaths = new Set<string>();
 		for (const r of atomicRows) {
 			atomicSum += r.trackedMinutes;
+			countTracked(r.file.path, r.trackedMinutes);
 			atomicPaths.add(r.file.path);
 		}
 
@@ -1113,9 +1122,13 @@ export class VaultIndex {
 
 			if (atomicPaths.has(m.file.path)) {
 				// Atomic row already summed readTrackedMinutesFromFm when keys align.
-				if (!meetingHasPositiveTrackedMinutes(m)) meetingOnlyMinutes += meetingMinutes;
+				if (!meetingHasPositiveTrackedMinutes(m)) {
+					meetingOnlyMinutes += meetingMinutes;
+					countTracked(m.file.path, meetingMinutes);
+				}
 			} else {
 				meetingOnlyMinutes += meetingMinutes;
+				countTracked(m.file.path, meetingMinutes);
 			}
 		}
 
@@ -1176,6 +1189,7 @@ export class VaultIndex {
 			completionRatio,
 			nextTasks,
 			aggregatedTrackedMinutes,
+			trackedMinutesByPath,
 			plannerTrackedMinutes,
 			pageMeta,
 			bannerImageSrc,

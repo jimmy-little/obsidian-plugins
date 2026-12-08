@@ -212,6 +212,8 @@ export interface ProjectRollup {
 	nextTasks: IndexedTask[];
 	/** Task + atomic + project self + meetings + done interstitial blocks (positive tracked FM if set, else duration minutes). */
 	aggregatedTrackedMinutes: number;
+	/** Per-file share of {@link aggregatedTrackedMinutes} from frontmatter / meeting length (not planner). */
+	trackedMinutesByPath?: Record<string, number>;
 	/** Done interstitial planner blocks linked via `+[[project]]`. */
 	plannerTrackedMinutes: number;
 	pageMeta: ProjectPageMeta;

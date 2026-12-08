@@ -13,7 +13,9 @@
 		setCalendarTaskDragActive,
 		settingsRevision,
 		areaFilterState,
+		timerRevision,
 	} from "../fulcrum/stores";
+	import {timeSegmentsToCalendarEvents} from "../fulcrum/utils/timeSegmentCalendar";
 	import {
 		buildAreaLifeModeMap,
 		meetingPassesAreaFilter,
@@ -277,6 +279,26 @@
 	}
 
 	/** Unified calendar events (tasks + meetings + optional Bridge calendar events) */
+	/** Daybook time entries in the visible range, as timed blocks (project view: that project's only). */
+	$: timeEntryEvents = ((): import("../fulcrum/utils/calendarEvents").CalendarEvent[] => {
+		void $timerRevision;
+		if (!timerLayers.calendarShowLogged) return [];
+		const rangeStart = new Date(startDate);
+		rangeStart.setHours(0, 0, 0, 0);
+		const rangeEnd = addDays(rangeStart, Math.max(dayCount, 1));
+		const segs = plugin.timer
+			.timeSegments()
+			.filter((seg) => !filterProjectPath || seg.projectPath === filterProjectPath);
+		return timeSegmentsToCalendarEvents(
+			segs,
+			{startMs: rangeStart.getTime(), endMs: rangeEnd.getTime() - 1},
+			{
+				accentFor: (path) => (path ? resolveProjectAccentCss(projectColors.get(path)) : null),
+				open: (seg) => plugin.timer.editTimeSegment(seg),
+			},
+		);
+	})();
+
 	$: allCalendarEvents = ((): import("../fulcrum/utils/calendarEvents").CalendarEvent[] => {
 		void timerLayers.calendarShowTasks;
 		void timerLayers.calendarShowMeetings;
@@ -287,6 +309,7 @@
 		void noteAccentCss;
 		void externalCalendarEvents;
 		void calendarReminders;
+		void timeEntryEvents;
 		const out: import("../fulcrum/utils/calendarEvents").CalendarEvent[] = [];
 		if (timerLayers.calendarShowTasks) {
 			for (const t of datedTasks) {
@@ -361,6 +384,7 @@
 				),
 			);
 		}
+		out.push(...timeEntryEvents);
 		return preferNotesInCalendarEvents(out);
 	})();
 
@@ -390,6 +414,7 @@
 		timerLayers.calendarShowMeetings ? "M" : "",
 		timerLayers.calendarShowEvents ? "E" : "",
 		allCalendarEvents.length,
+		timeEntryEvents.map((e) => `${e.timerEntryId}@${e.dateIso}:${e.startMinutes}+${e.durationMinutes}:${e.title}:${e.accentCss}`).join(","),
 		externalCalendarEvents.length,
 		projectAtomicNotes.length,
 		filterProjectPath ?? "",
@@ -849,7 +874,7 @@
 									style="top: {topPct}%; height: {heightPct}%; left: calc({(slot.lane / slot.lanes) * 100}% + 2px); width: calc({100 / slot.lanes}% - 4px); right: auto; --fulcrum-cal-title-lines: {titleLines(e.durationMinutes)};{e.accentCss ? ` --fulcrum-event-accent: ${e.accentCss};` : ""}"
 									data-fulcrum-calendar-event
 									title="{e.title}{e.location ? ` · ${e.location}` : ""}"
-									draggable="true"
+									draggable={e.kind !== "logged"}
 									on:dragstart={(ev) => { ev.stopPropagation(); onCalendarEventDragStart(ev, e); }}
 									on:dragend={onCalendarEventDragEnd}
 									on:click={(ev) => { ev.preventDefault(); e.open(); }}

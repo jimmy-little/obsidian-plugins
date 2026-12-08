@@ -1699,28 +1699,38 @@ export class TimerModule {
 		return live ?? this.daybook?.storedProject(key) ?? null;
 	}
 
-	/**
-	 * Daybook time entries as activity-feed segments, grouped by the project note they count toward. Entries
-	 * with no known project are left out. Empty unless time entries live on Daybook.
-	 */
-	timeSegmentsByProject(): Map<string, TimeSegmentActivity[]> {
-		const out = new Map<string, TimeSegmentActivity[]>();
+	/** Every Daybook time entry as a segment, with the project note it counts toward (null if none). */
+	timeSegments(): Array<TimeSegmentActivity & {projectPath: string | null}> {
+		const out: Array<TimeSegmentActivity & {projectPath: string | null}> = [];
 		if (!this.daybook) return out;
 		for (const key of this.daybook.paths()) {
-			const project = this.projectPathForKey(key);
-			if (!project) continue;
+			const projectPath = this.projectPathForKey(key);
 			for (const e of this.daybook.entriesFor(key)) {
 				if (e.startTime == null) continue;
-				const list = out.get(project) ?? [];
-				list.push({
+				out.push({
 					id: e.id,
 					key,
 					title: e.label?.trim() || this.timerTargetName(key, e),
 					startMs: e.startTime,
 					endMs: e.endTime,
+					projectPath,
 				});
-				out.set(project, list);
 			}
+		}
+		return out;
+	}
+
+	/**
+	 * Daybook time entries grouped by the project note they count toward. Entries with no known project are
+	 * left out. Empty unless time entries live on Daybook.
+	 */
+	timeSegmentsByProject(): Map<string, TimeSegmentActivity[]> {
+		const out = new Map<string, TimeSegmentActivity[]>();
+		for (const seg of this.timeSegments()) {
+			if (!seg.projectPath) continue;
+			const list = out.get(seg.projectPath) ?? [];
+			list.push(seg);
+			out.set(seg.projectPath, list);
 		}
 		return out;
 	}

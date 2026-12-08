@@ -1,4 +1,5 @@
 <script lang="ts">
+	import {projectTrackedMinutesWithTimeEntries} from "../fulcrum/utils/timeSegmentCalendar";
 	import {Notice, TFile} from "obsidian";
 	import {applyProjectStatusChange, defaultApplyStatusOptions, getProjectStatusOptions} from "../fulcrum/projectStatusApply";
 	import {setIcon} from "obsidian";
@@ -320,6 +321,13 @@
 		return plugin.timer.timeSegmentsByProject().get(path) ?? [];
 	}
 	$: projectTimeSegments = timeSegmentsFor(projectPath, $timerRevision);
+	$: trackedTotalMinutes = rollup
+		? projectTrackedMinutesWithTimeEntries(
+				rollup.aggregatedTrackedMinutes,
+				rollup.trackedMinutesByPath,
+				projectTimeSegments,
+			)
+		: 0;
 
 	$: activityRows = rollup
 		? buildActivityRowModels(rollup, logEntries, {
@@ -781,7 +789,7 @@
 		<div class="fulcrum-hero-row fulcrum-hero-row--quad fulcrum-project-hero-row">
 				<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
 					<div class="fulcrum-mega-stat__value">
-						{formatTrackedMinutesShort(rollup.aggregatedTrackedMinutes) || "0m"}
+						{formatTrackedMinutesShort(trackedTotalMinutes) || "0m"}
 					</div>
 					<div class="fulcrum-mega-stat__label">Time tracked</div>
 				</div>
