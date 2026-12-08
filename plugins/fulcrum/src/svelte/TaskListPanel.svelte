@@ -1,5 +1,5 @@
 <script lang="ts">
-	import {onMount} from "svelte";
+	import {onDestroy, onMount} from "svelte";
 	import type {WorkspaceLeaf} from "obsidian";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {FulcrumSettings, TaskSidebarGroupBy} from "../fulcrum/settingsDefaults";
@@ -9,6 +9,7 @@
 		setCalendarTaskDragActive,
 		settingsRevision,
 		areaFilterState,
+		bumpReminderRevision,
 	} from "../fulcrum/stores";
 	import {isDoneStatus, parseDoneStatusSet, parseList, parseTaskStatusChoices} from "../fulcrum/settingsDefaults";
 	import {buildAreaLifeModeMap, taskPassesAreaFilter} from "../fulcrum/utils/areaFocusFilter";
@@ -26,6 +27,10 @@
 	import TasksWeekStrip from "./TasksWeekStrip.svelte";
 	import FulcrumCollapsibleHead from "./shared/FulcrumCollapsibleHead.svelte";
 	import TaskCreateToolbar from "./TaskCreateToolbar.svelte";
+	import TaskListItem from "./TaskListItem.svelte";
+	import {createProjectReminders, type ProjectRemindersStore} from "../daybook/projectRemindersStore";
+	import {describeMirrorAge} from "../daybook/reminders";
+	import {mergeTasksAndReminders, type MixedListItem} from "../fulcrum/tasks/mixedTaskList";
 	import {
 		loadCollapsedGroupKeys,
 		saveCollapsedGroupKeys,
@@ -88,6 +93,28 @@
 	$: doneTask = (void sRev, parseDoneStatusSet(plugin.settings.taskDoneStatuses));
 	$: areaFilter = $areaFilterState;
 	$: scheduleDateMode = (void sRev, plugin.settings.calendarTaskScheduleField);
+	/** Embedded on a project page: its linked Reminders list joins the task list as ordinary rows. */
+	$: reminderProject =
+		embedded && filterProjectPath
+			? (snapshot.projects.find((p) => p.file.path === filterProjectPath) ?? null)
+			: null;
+
+	let remindersStore: ProjectRemindersStore | null = null;
+	let remindersForPath: string | null = null;
+	$: if ((reminderProject?.file.path ?? null) !== remindersForPath) {
+		remindersStore?.stop();
+		remindersForPath = reminderProject?.file.path ?? null;
+		remindersStore = reminderProject ? createProjectReminders(plugin, reminderProject) : null;
+		remindersStore?.start();
+	}
+	onDestroy(() => remindersStore?.stop());
+
+	async function reloadReminders(): Promise<void> {
+		await remindersStore?.load();
+		bumpReminderRevision();
+	}
+	$: remindersAge = describeMirrorAge($remindersStore?.status ?? null);
+
 
 	$: lifeModeMap = buildAreaLifeModeMap(snapshot.areas, {
 		projects: snapshot.projects,
@@ -294,7 +321,47 @@
 		}));
 	})();
 
-	$: visibleGroupedTaskCount = taskGroups.reduce((n, g) => n + g.tasks.length, 0);
+	// Reminders of the project's linked list, merged into the same rows as tasks.
+	$: reminderRows = ($remindersStore?.rows ?? []).filter((r) => {
+		const q = searchQuery.trim().toLowerCase();
+		return !q || r.title.toLowerCase().includes(q);
+	});
+	$: remindersBridge = $remindersStore?.bridge ?? null;
+	$: remindersEnabled = !!$remindersStore?.enabled;
+	$: reminderProjectKey = (reminderProject?.name ?? "").toLowerCase();
+
+	type ItemGroup = {label: string; items: MixedListItem[]; area?: IndexedArea};
+
+	const topLevelCount = (items: MixedListItem[]): number =>
+		items.filter((i) => i.kind === "task" || i.depth === 0).length;
+
+	$: flatItems = mergeTasksAndReminders(flatTasks, reminderRows, sortBy, sortDir, reminderProjectKey);
+
+	/** Reminders have no status: they join the group of the first (open) status, or the only group. */
+	$: itemGroups = ((): ItemGroup[] => {
+		const groups: ItemGroup[] = taskGroups.map((g) => ({label: g.label, area: g.area, items: [] as MixedListItem[]}));
+		let target = -1;
+		if (reminderRows.length > 0) {
+			if (effectiveGroupBy === "status") {
+				const open = statusOrder[0] ?? "";
+				target = taskGroups.findIndex((g) => g.label.trim().toLowerCase() === open.toLowerCase());
+				if (target === -1) {
+					groups.unshift({label: open.replace(/\b\w/g, (c) => c.toUpperCase()) || "Open", items: []});
+					target = 0;
+				}
+			} else {
+				target = 0;
+			}
+		}
+		const offset = groups.length - taskGroups.length;
+		return groups.map((g, gi) => {
+			const tasks = gi >= offset ? (taskGroups[gi - offset]?.tasks ?? []) : [];
+			const rows = gi === target ? reminderRows : [];
+			return {...g, items: mergeTasksAndReminders(tasks, rows, sortBy, sortDir, reminderProjectKey)};
+		});
+	})();
+
+	$: visibleItemCount = itemGroups.reduce((n, g) => n + g.items.length, 0);
 
 	async function onGroupByChange(ev: Event): Promise<void> {
 		const v = (ev.currentTarget as HTMLSelectElement).value as TaskSidebarGroupBy;
@@ -608,45 +675,38 @@
 	</section>
 	{/if}
 
-	{#if openTasksRaw.length === 0}
+	{#if openTasksRaw.length === 0 && reminderRows.length === 0}
 		<p class="fulcrum-muted fulcrum-project-list-panel__empty">No open tasks in index.</p>
 	{:else if effectiveGroupBy === "none"}
-		{#if flatTasks.length === 0}
+		{#if flatItems.length === 0}
 			<p class="fulcrum-muted fulcrum-project-list-panel__empty">No tasks match your filters.</p>
 		{:else}
 		<ul class="fulcrum-task-list-panel__list">
-			{#each flatTasks as task (calendarTaskDragKey(task))}
-				<li
-					class="fulcrum-task-drag-row fulcrum-task-list-panel__drag-row"
-					class:fulcrum-task-drag-row--dragging={draggedTaskKey === calendarTaskDragKey(task)}
-				>
-					<span
-						class="fulcrum-task-drag-row__grip fulcrum-calendar__unscheduled-grip"
-						aria-hidden="true"
-						draggable="true"
-						role="button"
-						tabindex="0"
-						aria-label="Drag task"
-						on:dragstart={(e) => onTaskDragStart(e, task)}
-						on:dragend={onTaskDragEnd}
-					>⋮⋮</span>
-					<div class="fulcrum-task-drag-row__card fulcrum-task-list-panel__card-wrap">
-						<TaskCard {plugin} {task} done={false} anchorLeaf={hoverParentLeaf} />
-					</div>
-				</li>
+			{#each flatItems as item (item.key)}
+				<TaskListItem
+					{item}
+					{plugin}
+					anchorLeaf={hoverParentLeaf}
+					{draggedTaskKey}
+					onTaskDragStart={onTaskDragStart}
+					onTaskDragEnd={onTaskDragEnd}
+					{reminderProject}
+					bridge={remindersBridge}
+					onRemindersChanged={reloadReminders}
+				/>
 			{/each}
 		</ul>
 		{/if}
 	{:else}
-		{#each taskGroups as group (group.label)}
-			{#if group.tasks.length > 0}
+		{#each itemGroups as group (group.label)}
+			{#if group.items.length > 0}
 				{@const groupCollapsed = collapsedGroupKeys.has(groupKey(group.label))}
 				<section class="fulcrum-project-list-panel__group">
 					{#if group.label}
 						<div class="fulcrum-project-list-panel__group-header fulcrum-project-list-panel__group-header--toggle">
 							<FulcrumCollapsibleHead
 								title={group.label}
-								suffix={group.area ? undefined : `(${group.tasks.length})`}
+								suffix={group.area ? undefined : `(${topLevelCount(group.items)})`}
 								areaIcon={group.area?.icon}
 								expanded={!groupCollapsed}
 								onToggle={() => toggleGroup(group.label)}
@@ -668,34 +728,52 @@
 					{/if}
 					{#if !group.label || !groupCollapsed}
 						<ul class="fulcrum-task-list-panel__list">
-							{#each group.tasks as task (calendarTaskDragKey(task))}
-								<li
-									class="fulcrum-task-drag-row fulcrum-task-list-panel__drag-row"
-									class:fulcrum-task-drag-row--dragging={draggedTaskKey === calendarTaskDragKey(task)}
-								>
-									<span
-										class="fulcrum-task-drag-row__grip fulcrum-calendar__unscheduled-grip"
-										aria-hidden="true"
-										draggable="true"
-										role="button"
-										tabindex="0"
-										aria-label="Drag task"
-										on:dragstart={(e) => onTaskDragStart(e, task)}
-										on:dragend={onTaskDragEnd}
-									>⋮⋮</span>
-									<div class="fulcrum-task-drag-row__card fulcrum-task-list-panel__card-wrap">
-										<TaskCard {plugin} {task} done={false} anchorLeaf={hoverParentLeaf} />
-									</div>
-								</li>
+							{#each group.items as item (item.key)}
+								<TaskListItem
+									{item}
+									{plugin}
+									anchorLeaf={hoverParentLeaf}
+									{draggedTaskKey}
+									onTaskDragStart={onTaskDragStart}
+									onTaskDragEnd={onTaskDragEnd}
+									{reminderProject}
+									bridge={remindersBridge}
+									onRemindersChanged={reloadReminders}
+								/>
 							{/each}
 						</ul>
 					{/if}
 				</section>
 			{/if}
 		{/each}
-		{#if visibleGroupedTaskCount === 0}
+		{#if visibleItemCount === 0}
 			<p class="fulcrum-muted fulcrum-project-list-panel__empty">No tasks match your filters.</p>
 		{/if}
+	{/if}
+	{#if remindersEnabled}
+		<div class="fulcrum-reminder-query__footer fulcrum-task-list-panel__reminders-footer">
+			{#if $remindersStore?.error}
+				<span class="fulcrum-reminder-query-error">{$remindersStore.error}</span>
+			{:else if $remindersStore?.loaded}
+				<span
+					class="fulcrum-reminder-query__updated"
+					class:fulcrum-reminder-query__updated--stale={remindersAge.stale}
+				>
+					Reminders · {remindersAge.stale && $remindersStore?.status?.synced_at
+						? `${remindersAge.text} — is Fulcrum Bridge running?`
+						: remindersAge.text}
+				</span>
+			{:else}
+				<span class="fulcrum-reminder-query__loading">Loading reminders…</span>
+			{/if}
+			<button
+				type="button"
+				class="clickable-icon fulcrum-project-reminders__refresh"
+				aria-label="Refresh reminders"
+				title="Refresh reminders"
+				on:click={() => void reloadReminders()}>↻</button
+			>
+		</div>
 	{/if}
 	</div>
 	{/if}

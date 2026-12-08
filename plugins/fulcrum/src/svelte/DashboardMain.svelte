@@ -13,6 +13,7 @@
 		buildAreaLifeModeMap,
 		filterProjectsByAreaFocus,
 		meetingPassesAreaFilter,
+		projectPassesAreaFilter,
 		taskPassesAreaFilter,
 	} from "../fulcrum/utils/areaFocusFilter";
 	import {
@@ -196,9 +197,14 @@
 	let reminderLoadId = 0;
 	let reminderError = "";
 	let reminderTimer: number | undefined;
-	$: todayReminders = reminderRowsAll.filter((r) => !r.completed && r.due_date === todayIso);
-	$: pastDueReminders = reminderRowsAll.filter((r) => !r.completed && !!r.due_date && r.due_date < todayIso);
 	$: reminderProjects = projectsByReminderList(plugin.app, plugin.settings, snapshot.projects);
+	/** Same area focus as tasks: a reminder follows the project its list is linked to; unlinked ones always show. */
+	$: areaReminders = reminderRowsAll.filter((r) => {
+		const proj = reminderProjects.get(r.list_uuid);
+		return !proj || projectPassesAreaFilter(proj, areaFilter, lifeModeMap);
+	});
+	$: todayReminders = areaReminders.filter((r) => !r.completed && r.due_date === todayIso);
+	$: pastDueReminders = areaReminders.filter((r) => !r.completed && !!r.due_date && r.due_date < todayIso);
 
 	async function loadDashboardReminders(): Promise<void> {
 		const id = ++reminderLoadId;

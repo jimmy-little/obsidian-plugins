@@ -1,5 +1,6 @@
 <script lang="ts">
-	import {TFile} from "obsidian";
+	import {Notice, TFile} from "obsidian";
+	import {applyProjectStatusChange, defaultApplyStatusOptions, getProjectStatusOptions} from "../fulcrum/projectStatusApply";
 	import {setIcon} from "obsidian";
 	import {onMount} from "svelte";
 
@@ -52,7 +53,8 @@
 		};
 	}
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
-	import {indexRevision, settingsRevision} from "../fulcrum/stores";
+	import {indexRevision, reminderRevision, settingsRevision} from "../fulcrum/stores";
+	import {loadProjectReminderTotals} from "../daybook/openReminderCounts";
 	import {isDoneStatus, parseDoneStatusSet, parseList} from "../fulcrum/settingsDefaults";
 	import type {AtomicNoteRow, ProjectRollup} from "../fulcrum/types";
 	import {
@@ -81,7 +83,6 @@
 	import NoteCard from "./NoteCard.svelte";
 	import TaskCard from "./TaskCard.svelte";
 	import TaskListPanel from "./TaskListPanel.svelte";
-	import {mountProjectReminders} from "../daybook/projectReminders";
 	import KanbanMain from "./KanbanMain.svelte";
 	import CalendarMain from "./CalendarMain.svelte";
 	import GanttMain from "./GanttMain.svelte";
@@ -403,12 +404,85 @@
 
 	$: statusKind = rollup ? statusPillKind(rollup.project.status) : "neutral";
 
-	/** Reminders of the project's linked list, under the task list (renders nothing when unlinked). */
-	function projectReminders(node: HTMLElement, path: string) {
-		const project = plugin.vaultIndex.resolveProjectByPath(path);
-		const destroy = project ? mountProjectReminders(node, plugin, project) : () => undefined;
-		return {destroy};
+	// Status dropdown under the pill. Fixed-position so the banner's overflow:hidden can't clip it.
+	let statusMenuOpen = false;
+	let statusPillEl: HTMLButtonElement | undefined;
+	let statusListEl: HTMLUListElement | undefined;
+	let statusMenuOptions: string[] = [];
+	let statusMenuStyle = "";
+
+	const statusLabel = (st: string): string => st.replace(/\b\w/g, (c) => c.toUpperCase());
+	$: currentStatusKey = (rollup?.project.status ?? "").trim().toLowerCase();
+	const isCurrentStatus = (st: string): boolean => st.trim().toLowerCase() === currentStatusKey;
+
+	function closeStatusMenu(): void {
+		statusMenuOpen = false;
 	}
+
+	function toggleStatusMenu(): void {
+		if (statusMenuOpen) {
+			closeStatusMenu();
+			return;
+		}
+		statusMenuOptions = getProjectStatusOptions(plugin.app, plugin.settings);
+		if (statusMenuOptions.length === 0) {
+			new Notice("No statuses configured in settings.");
+			return;
+		}
+		const r = statusPillEl?.getBoundingClientRect();
+		statusMenuStyle = r
+			? `top: ${Math.round(r.bottom + 4)}px; right: ${Math.max(8, Math.round(window.innerWidth - r.right))}px;`
+			: "";
+		statusMenuOpen = true;
+	}
+
+	function onWindowPointerDown(ev: PointerEvent): void {
+		if (!statusMenuOpen) return;
+		const t = ev.target as Node | null;
+		if (t && (statusPillEl?.contains(t) || statusListEl?.contains(t))) return;
+		closeStatusMenu();
+	}
+
+	function onWindowKeydown(ev: KeyboardEvent): void {
+		if (statusMenuOpen && ev.key === "Escape") closeStatusMenu();
+	}
+
+	/** Applies at once: status in frontmatter, and the folder move when the vault files projects by status. */
+	async function pickStatus(st: string): Promise<void> {
+		closeStatusMenu();
+		if (isCurrentStatus(st)) return;
+		try {
+			const newPath = await applyProjectStatusChange(plugin.app, plugin, projectPath, st, defaultApplyStatusOptions(plugin));
+			if (newPath) void plugin.openProjectSummary(newPath);
+		} catch (e) {
+			console.error(e);
+			const msg = e instanceof Error ? e.message : String(e);
+			new Notice(msg.length < 120 ? msg : "Could not update project status.");
+		}
+	}
+
+	// Apple Reminders of the project's linked list count as tasks in the stat cards.
+	let reminderTotals = {open: 0, done: 0};
+	let reminderTotalsLoadId = 0;
+	async function refreshReminderTotals(path: string): Promise<void> {
+		const id = ++reminderTotalsLoadId;
+		const project = plugin.vaultIndex.resolveProjectByPath(path);
+		try {
+			const totals = project ? await loadProjectReminderTotals(plugin, project) : {open: 0, done: 0};
+			if (id === reminderTotalsLoadId) reminderTotals = totals;
+		} catch (e) {
+			// Keep the last numbers: a failed read shouldn't make the cards drop the reminders.
+			console.warn("Fulcrum: couldn't load reminder totals", e);
+		}
+	}
+	$: void refreshReminderTotals(projectPath), void $reminderRevision;
+	onMount(() => {
+		const id = window.setInterval(() => void refreshReminderTotals(projectPath), 60_000);
+		return () => window.clearInterval(id);
+	});
+	$: statOpenTasks = (rollup?.openTasks ?? 0) + reminderTotals.open;
+	$: statDoneTasks = (rollup?.doneTasks ?? 0) + reminderTotals.done;
+	$: statTotalTasks = (rollup?.totalTasks ?? 0) + reminderTotals.open + reminderTotals.done;
 
 	let activeTab: ProjectSummaryTab = "overview";
 
@@ -432,6 +506,13 @@
 		}
 	}
 </script>
+
+<svelte:window
+	on:pointerdown={onWindowPointerDown}
+	on:keydown={onWindowKeydown}
+	on:resize={closeStatusMenu}
+	on:scroll|capture={closeStatusMenu}
+/>
 
 {#if rollupMissing}
 	<p class="fulcrum-muted">Project not found in index. Check folder settings and frontmatter.</p>
@@ -627,21 +708,41 @@
 							{#if statusPillText}
 								<button
 									type="button"
+									bind:this={statusPillEl}
 									class="fulcrum-status-pill fulcrum-status-pill--banner fulcrum-status-pill--jira fulcrum-status-pill--clickable"
 									data-fulcrum-status={statusKind}
 									title="Change status"
-									on:click={() => {
-										plugin.openChangeProjectStatusModal(
-											projectPath,
-											rollup.project.status,
-											(newPath) => {
-												if (newPath) void plugin.openProjectSummary(newPath);
-											},
-										);
-									}}
+									aria-haspopup="listbox"
+									aria-expanded={statusMenuOpen}
+									on:click={toggleStatusMenu}
 								>
 									{statusPillText}
 								</button>
+								{#if statusMenuOpen}
+									<ul
+										bind:this={statusListEl}
+										class="fulcrum-status-dropdown"
+										role="listbox"
+										aria-label="Project status"
+										style={statusMenuStyle}
+									>
+										{#each statusMenuOptions as st (st)}
+											<li role="presentation">
+												<button
+													type="button"
+													role="option"
+													class="fulcrum-status-dropdown__item"
+													class:fulcrum-status-dropdown__item--current={isCurrentStatus(st)}
+													aria-selected={isCurrentStatus(st)}
+													on:click={() => void pickStatus(st)}
+												>
+													<span class="fulcrum-status-dropdown__check" aria-hidden="true">{isCurrentStatus(st) ? "✓" : ""}</span>
+													{statusLabel(st)}
+												</button>
+											</li>
+										{/each}
+									</ul>
+								{/if}
 							{/if}
 							<button
 								type="button"
@@ -679,12 +780,12 @@
 				</div>
 				<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
 					<div class="fulcrum-mega-stat__value">
-						{rollup.doneTasks}<span class="fulcrum-mega-stat__sub"> / {rollup.totalTasks}</span>
+						{statDoneTasks}<span class="fulcrum-mega-stat__sub"> / {statTotalTasks}</span>
 					</div>
 					<div class="fulcrum-mega-stat__label">Completed</div>
 				</div>
 				<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
-					<div class="fulcrum-mega-stat__value">{rollup.openTasks}</div>
+					<div class="fulcrum-mega-stat__value">{statOpenTasks}</div>
 					<div class="fulcrum-mega-stat__label">Open tasks</div>
 				</div>
 				<div class="fulcrum-mega-stat fulcrum-mega-stat--neutral">
@@ -891,9 +992,6 @@
 				embedded={true}
 				scheduleDragContext={false}
 			/>
-			{#key projectPath}
-				<div use:projectReminders={projectPath}></div>
-			{/key}
 		{:else if activeTab === "notes"}
 			{#if sortedAtomicNotes.length === 0}
 				<p class="fulcrum-muted">No notes linked to this project yet.</p>

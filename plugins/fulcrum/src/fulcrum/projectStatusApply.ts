@@ -1,6 +1,5 @@
 import type {App} from "obsidian";
-import {TFile} from "obsidian";
-import {Notice} from "obsidian";
+import {Notice, TFile} from "obsidian";
 import {moveProjectToStatusFolder} from "./projectCompletion";
 import type {FulcrumHost} from "./pluginBridge";
 import {parseList, resolveProjectsRoot} from "./settingsDefaults";

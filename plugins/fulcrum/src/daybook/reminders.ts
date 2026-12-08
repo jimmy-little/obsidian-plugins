@@ -9,6 +9,7 @@
  * No Obsidian imports except `requestUrl`, so the pure helpers below run under vitest.
  */
 import type {DaybookConnection} from "./connection";
+import {applyReminderOverlay} from "./reminderOverlay";
 import {requestUrl} from "obsidian";
 
 export interface DaybookReminder {
@@ -120,7 +121,9 @@ export class DaybookRemindersClient {
 	}
 
 	reminders(query: DaybookReminderQuery = {}): Promise<DaybookReminder[]> {
-		return this.get(`/v1/reminders?${buildReminderQuery(query)}`);
+		return this.get<DaybookReminder[]>(`/v1/reminders?${buildReminderQuery(query)}`).then((rows) =>
+			applyReminderOverlay(rows, query.status),
+		);
 	}
 
 	lists(): Promise<DaybookReminderList[]> {

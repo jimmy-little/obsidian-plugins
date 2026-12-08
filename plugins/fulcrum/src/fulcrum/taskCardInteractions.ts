@@ -1,5 +1,6 @@
 import {Menu, Notice, type WorkspaceLeaf} from "obsidian";
-import {convertInlineTaskToNote} from "./convertInlineTaskToNote";
+import {entryHasLabel, startLabelledTimer} from "../timer/labelledTimer";
+import {taskTimerTarget} from "./taskTimerTarget";
 import {
 	applyTaskDueChange,
 	applyTaskProjectChange,
@@ -231,24 +232,15 @@ export function stopChipClick(ev: MouseEvent): void {
 	ev.stopPropagation();
 }
 
-/** Start a timer on a task note, converting inline tasks first. */
+/** Start a timer for a task. Inline tasks log on their project's (or own) note: no task note is created. */
 export async function startTaskTimerForCard(host: FulcrumHost, task: IndexedTask): Promise<void> {
-	let notePath = task.file.path;
-	let noteTitle = task.title;
-	let projectFile = task.projectFile;
-
-	if (task.source === "inline") {
-		const created = await convertInlineTaskToNote(host, task);
-		if (!created) return;
-		notePath = created.path;
-	}
-
-	const projectName = projectFile?.basename.replace(/\.md$/i, "") ?? null;
+	const target = taskTimerTarget(task);
 	try {
-		await host.startTimerInNote(notePath, {
-			projectName,
-			noteTitle,
-		});
+		if (target.matchByLabel) {
+			await startLabelledTimer(host, target);
+			return;
+		}
+		await host.startTimerInNote(target.path, {projectName: target.projectName, noteTitle: target.title});
 		host.bumpTimerRevision();
 	} catch (e) {
 		console.error(e);
@@ -263,18 +255,19 @@ export function handleTaskTimerToggleClick(
 	task: IndexedTask,
 ): void {
 	stopChipClick(ev);
-	const active = host.timer
-		.listActiveTimersInMemory()
-		.some((row) => row.filePath === task.file.path);
-	if (active) {
-		void host.stopTimerInNote(task.file.path);
+	if (taskCardTimerActive(host, task)) {
+		void host.stopTimerInNote(taskTimerTarget(task).path).then(() => host.bumpTimerRevision());
 		return;
 	}
 	void startTaskTimerForCard(host, task);
 }
 
 export function taskCardTimerActive(host: FulcrumHost, task: IndexedTask): boolean {
-	return host.timer.listActiveTimersInMemory().some((row) => row.filePath === task.file.path);
+	const target = taskTimerTarget(task);
+	if (!target.matchByLabel) {
+		return host.timer.listActiveTimersInMemory().some((row) => row.filePath === target.path);
+	}
+	return entryHasLabel(host.timer.findActiveEntryForFile(target.path), target.title);
 }
 
 const TASK_CARD_INTERACTIVE =

@@ -18,6 +18,7 @@
 	import type {IndexedArea, IndexedProject} from "../fulcrum/types";
 	import {collectOpenTasks} from "../fulcrum/tasks/horizonTasks";
 	import {buildProjectSidebarCounts} from "../fulcrum/utils/projectSidebarCounts";
+	import {openReminderCounts, startOpenReminderCounts} from "../daybook/openReminderCounts";
 	import {sortIndexedProjects} from "../fulcrum/utils/projectListSort";
 	import {includeProjectsReferencedByOpenTasks} from "../fulcrum/utils/viewProjectFilter";
 	import {daysUntilCalendar} from "../fulcrum/utils/dates";
@@ -58,6 +59,8 @@
 	let filterAnchorEl: HTMLDivElement | null = null;
 	let searchQuery = "";
 
+	onMount(() => startOpenReminderCounts(plugin));
+
 	onMount(() => {
 		try {
 			if (localStorage.getItem(FACETS_COLLAPSED_KEY) === "1") facetsCollapsed = true;
@@ -97,7 +100,7 @@
 	});
 
 	/** Per-project counts for sidebar notifications. */
-	$: projectCounts = buildProjectSidebarCounts(snapshot, doneTask);
+	$: projectCounts = buildProjectSidebarCounts(snapshot, doneTask, $openReminderCounts);
 	$: activeProjectRaw = (void sRev, (() => {
 		// Every project that isn't done, in filter mode too: the boards show tasks and reminders of all of
 		// them, so a filter listing only "active" statuses hid projects the board shows (an ONGOING project

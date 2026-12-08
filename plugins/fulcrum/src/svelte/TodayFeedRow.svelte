@@ -2,6 +2,7 @@
 	import {Notice, Platform, setIcon, type WorkspaceLeaf} from "obsidian";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {TodayFeedItem} from "../fulcrum/today/todayFeed";
+	import {markReminderCompleted} from "../daybook/reminderOverlay";
 	import {formatMinutesLabel} from "../fulcrum/tasks/tasksViewModel";
 	import {todayFeedTimeLabel} from "../fulcrum/today/todayFeed";
 	import {resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
@@ -9,8 +10,10 @@
 	import {
 		handleTaskStatusClick,
 		handleTaskTimerToggleClick,
+		taskCardTimerActive,
 		openTaskNoteFromCard,
 	} from "../fulcrum/taskCardInteractions";
+	import {taskTimerTarget} from "../fulcrum/taskTimerTarget";
 	import {showFulcrumTaskContextMenu} from "../fulcrum/taskContextMenu";
 	import {showJiraRowContextMenu} from "../fulcrum/jira/jiraContextMenu";
 	import {jiraIssueTypeIcon} from "../fulcrum/jira/jiraHierarchy";
@@ -52,7 +55,9 @@
 	$: timerActive =
 		!!trackablePath &&
 		(void $timerRevision,
-		plugin.timer.listActiveTimersInMemory().some((row) => row.filePath === trackablePath));
+		item.kind === "task" && item.task
+			? taskCardTimerActive(plugin, item.task)
+			: plugin.timer.listActiveTimersInMemory().some((row) => row.filePath === trackablePath));
 	$: canOpen =
 		item.kind === "task" ||
 		item.kind === "planner" ||
@@ -80,7 +85,7 @@
 
 	function trackableFilePath(row: TodayFeedItem): string | null {
 		if (row.kind !== "task" && row.kind !== "note" && row.kind !== "meeting") return null;
-		const path = row.filePath ?? row.task?.file.path;
+		const path = row.kind === "task" && row.task ? taskTimerTarget(row.task).path : (row.filePath ?? row.task?.file.path);
 		return path?.trim() ? path : null;
 	}
 
@@ -181,6 +186,7 @@
 			const bridge = await plugin.getRemindersBridge();
 			if (r.completed) await bridge.reopen(r.uuid);
 			else await bridge.complete(r.uuid);
+			markReminderCompleted(r.uuid, !r.completed);
 			await bridge.mirrorSync?.().catch(() => undefined);
 			bumpReminderRevision();
 		} catch (e) {

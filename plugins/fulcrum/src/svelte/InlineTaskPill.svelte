@@ -2,6 +2,7 @@
 	import type {WorkspaceLeaf} from "obsidian";
 	import {Platform, setIcon} from "obsidian";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
+	import {settingsRevision} from "../fulcrum/stores";
 	import type {IndexedTask} from "../fulcrum/types";
 	import {dueChip, scheduledChip, taskStatusRingCss} from "../fulcrum/utils/taskAgendaDisplay";
 	import {displayTagsForTask} from "../fulcrum/utils/taskDisplayTags";

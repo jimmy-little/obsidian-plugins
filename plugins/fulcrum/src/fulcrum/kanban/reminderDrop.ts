@@ -1,4 +1,5 @@
 import type {App} from "obsidian";
+import {markReminderCompleted} from "../../daybook/reminderOverlay";
 import type {RemindersBridge} from "../../conduit/remindersBridge";
 import {readProjectListId} from "../../conduit/mapping";
 import type {DaybookReminderList} from "../../daybook/reminders";
@@ -83,6 +84,7 @@ export async function applyReminderDropPlan(
 	switch (plan.kind) {
 		case "complete":
 			await bridge.complete(uuid);
+			markReminderCompleted(uuid, true);
 			break;
 		case "section":
 			if (!bridge.setSection) throw new Error("This Fulcrum Bridge can't move reminders between sections. Update it.");

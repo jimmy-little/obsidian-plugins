@@ -7,6 +7,7 @@ import {resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
 import {readProjectListId} from "../conduit/mapping";
 import type {RemindersBridge} from "../conduit/remindersBridge";
 import {nestSubtasks, type DaybookReminder} from "./reminders";
+import {markReminderCompleted} from "./reminderOverlay";
 
 /**
  * Apple Reminders drawn as Fulcrum task cards: the same `fulcrum-task-card` markup and classes as
@@ -208,6 +209,7 @@ async function toggleCompleted(r: DaybookReminder, ctx: ReminderCardContext, dot
 	try {
 		if (r.completed) await bridge.reopen(r.uuid);
 		else await bridge.complete(r.uuid);
+		markReminderCompleted(r.uuid, !r.completed);
 		// Push the change to Daybook now so the refresh shows it, rather than waiting for the bridge.
 		await bridge.mirrorSync?.().catch(() => undefined);
 		await ctx.onChanged();

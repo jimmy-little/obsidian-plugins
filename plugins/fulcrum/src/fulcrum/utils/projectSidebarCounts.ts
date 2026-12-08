@@ -1,10 +1,14 @@
 import type {IndexSnapshot, IndexedProject} from "../types";
 import {daysUntilCalendar, isDateInUpcomingDays} from "./dates";
 
-/** Same logic as the project sidebar: open tasks + meetings in the next 7 days per project path. */
+/**
+ * Same logic as the project sidebar: open tasks + meetings in the next 7 days per project path. Open
+ * Apple Reminders of a project's linked list (`openReminders`, by project path) count as open tasks.
+ */
 export function buildProjectSidebarCounts(
 	snapshot: IndexSnapshot,
 	doneTask: Set<string>,
+	openReminders?: ReadonlyMap<string, number>,
 ): Map<string, {openTasks: number; upcomingMeetings: number}> {
 	const m = new Map<string, {openTasks: number; upcomingMeetings: number}>();
 	for (const proj of snapshot.projects) {
@@ -16,6 +20,12 @@ export function buildProjectSidebarCounts(
 		if (!cur) continue;
 		if (!doneTask.has((t.status ?? "").trim().toLowerCase()) && !t.completedDate?.trim()) {
 			cur.openTasks++;
+		}
+	}
+	if (openReminders) {
+		for (const [path, n] of openReminders) {
+			const cur = m.get(path);
+			if (cur) cur.openTasks += n;
 		}
 	}
 	for (const mt of snapshot.meetings) {

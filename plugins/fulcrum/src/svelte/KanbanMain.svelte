@@ -27,6 +27,7 @@
 	import {projectMatchesViewProjectFilter} from "../fulcrum/utils/viewProjectFilter";
 	import {collectHorizonTasks} from "../fulcrum/tasks/horizonTasks";
 	import {buildProjectSidebarCounts} from "../fulcrum/utils/projectSidebarCounts";
+	import {openReminderCounts, startOpenReminderCounts} from "../daybook/openReminderCounts";
 	import {buildKanbanBoard, allColumnDefsForView} from "../fulcrum/kanban/buildBoard";
 	import {applyKanbanDrop, applyKanbanSidebarDrop} from "../fulcrum/kanban/applyDrop";
 	import {kanbanCellKey, kanbanProjectCardId, kanbanTaskCardId} from "../fulcrum/kanban/types";
@@ -68,7 +69,7 @@
 
 	$: sRev = $settingsRevision;
 	$: doneTask = (void sRev, parseDoneStatusSet(plugin.settings.taskDoneStatuses));
-	$: projectCounts = buildProjectSidebarCounts(snapshot, doneTask);
+	$: projectCounts = buildProjectSidebarCounts(snapshot, doneTask, $openReminderCounts);
 	$: areaFilter = $areaFilterState;
 	$: selectedProjectPaths = $viewProjectFilterPaths;
 	$: lifeModeMap = buildAreaLifeModeMap(snapshot.areas, {
@@ -151,6 +152,8 @@
 			if (id === reminderLoadId) reminderRetry = window.setTimeout(() => void reloadReminders(), 15_000);
 		}
 	}
+
+	onMount(() => startOpenReminderCounts(plugin));
 
 	onMount(() => {
 		if (Platform.isDesktopApp && plugin.settings.conduitEnabled) {

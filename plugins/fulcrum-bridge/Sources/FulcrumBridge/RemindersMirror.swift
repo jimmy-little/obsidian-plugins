@@ -53,7 +53,11 @@ actor RemindersMirror {
 	private let bridge: EventKitBridge
 	private var config: MirrorConfig?
 	private var loop: Task<Void, Never>?
-	private var syncing = false
+	/// The sync loop while one is under way (nil when idle). Callers that arrive meanwhile join it.
+	private var inflight: Task<Void, Never>?
+	/// Set by a `syncNow()` that arrived during a sync: that sync's snapshot may predate the change which
+	/// prompted the call, so one more full sync runs once it finishes.
+	private var rerunRequested = false
 	private var syncedRevision: UInt64?
 	private var lastFull = Date.distantPast
 	private var status = MirrorStatus(enabled: false, running: false)
@@ -92,7 +96,7 @@ actor RemindersMirror {
 	/// Sync when the store changed since the last sync (after a short settle), or when the periodic full
 	/// sync is due.
 	private func tick() async {
-		guard let config, !syncing else { return }
+		guard let config, inflight == nil else { return }
 		let rev = bridge.currentRevision()
 		let periodic = Date().timeIntervalSince(lastFull) > Double(max(config.fullSyncMinutes ?? 15, 1)) * 60
 		guard periodic || rev != syncedRevision else { return }
@@ -103,20 +107,37 @@ actor RemindersMirror {
 		_ = await syncNow()
 	}
 
-	/// Runs one full sync now; returns the status after it.
+	/// Runs a full sync now and returns the status after it, so the caller's change is in Daybook when this
+	/// returns. If a sync is already running (a periodic one can take many seconds) its snapshot may have been
+	/// read before that change, so this asks for one more pass instead of returning early, and waits for it.
+	/// Any number of callers during a run share that single extra pass.
 	@discardableResult
 	func syncNow() async -> MirrorStatus {
-		guard let config else { return status }
-		if syncing { return status }
-		syncing = true
-		status.running = true
-		let started = Date()
-		let rev = bridge.currentRevision()
-		status.lastAttempt = Self.iso.string(from: started)
-		await runSync(config: config, started: started, rev: rev)
-		syncing = false
-		status.running = false
+		guard config != nil else { return status }
+		if let running = inflight {
+			rerunRequested = true
+			await running.value
+			return status
+		}
+		let task = Task { await self.syncUntilQuiet() }
+		inflight = task
+		await task.value
 		return status
+	}
+
+	/// One sync, then another while callers keep asking for one that started after their change.
+	private func syncUntilQuiet() async {
+		defer { inflight = nil }
+		repeat {
+			rerunRequested = false
+			guard let config else { return }
+			status.running = true
+			let started = Date()
+			let rev = bridge.currentRevision()
+			status.lastAttempt = Self.iso.string(from: started)
+			await runSync(config: config, started: started, rev: rev)
+			status.running = false
+		} while rerunRequested
 	}
 
 	private func runSync(config: MirrorConfig, started: Date, rev: UInt64) async {

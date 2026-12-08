@@ -3,6 +3,7 @@
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {TasksViewColumnId} from "../fulcrum/settingsDefaults";
 	import type {DaybookReminder} from "../daybook/reminders";
+	import {markReminderCompleted} from "../daybook/reminderOverlay";
 	import type {RemindersBridge} from "../conduit/remindersBridge";
 	import {reminderDueText} from "../daybook/reminderCard";
 	import {taskStatusRingCss} from "../fulcrum/utils/taskAgendaDisplay";
@@ -45,6 +46,7 @@
 		try {
 			if (reminder.completed) await bridge.reopen(reminder.uuid);
 			else await bridge.complete(reminder.uuid);
+			markReminderCompleted(reminder.uuid, !reminder.completed);
 			await bridge.mirrorSync?.().catch(() => undefined);
 			await onChanged();
 		} catch (e) {

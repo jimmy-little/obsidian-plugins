@@ -26,6 +26,7 @@
 		FULCRUM_CALENDAR_TASK_MIME,
 		calendarTaskDragKey,
 	} from "../fulcrum/calendar/calendarTaskSchedule";
+	import {taskTimerTarget} from "../fulcrum/taskTimerTarget";
 	import TaskCardTimerSlot from "./TaskCardTimerSlot.svelte";
 
 	function bindSourceKindIcon(node: HTMLElement, source: IndexedTask["source"]) {
@@ -92,6 +93,7 @@
 	$: sourceKindTitle = isInline ? "Inline task" : "Task note";
 	$: void $timerRevision;
 	$: timerActive = taskCardTimerActive(plugin, task);
+	$: timerPath = taskTimerTarget(task).path;
 	$: inProgress = !done && taskIsInProgress(task, s);
 	$: blocked = !done && !inProgress && taskIsBlocked(task, s);
 
@@ -378,7 +380,7 @@
 		{#if timerActive && !pageHeader}
 			<TaskCardTimerSlot
 				{plugin}
-				filePath={task.file.path}
+				filePath={timerPath}
 				showStop={showInlineTimer}
 				showAdjustControls={true}
 				placement="row"
