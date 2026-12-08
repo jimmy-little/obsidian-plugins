@@ -8,7 +8,7 @@
 
 	export let title: string;
 	export let chips: ActivityChip[] = [];
-	export let kind: "note" | "task" | "log" | "meeting";
+	export let kind: "note" | "task" | "log" | "meeting" | "time";
 	/** When set on task rows, enables the Fulcrum task context menu. */
 	export let task: IndexedTask | undefined = undefined;
 	export let whenClick: () => void;
@@ -163,6 +163,11 @@
 							stroke-width="2"
 						/>
 						<path d="M16 2v4M8 2v4M3 10h18" fill="none" stroke="currentColor" stroke-width="2" />
+					</svg>
+				{:else if kind === "time"}
+					<svg class="fulcrum-activity-timeline__icon" viewBox="0 0 24 24" aria-hidden="true">
+						<circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2" />
+						<path d="M12 9v4l2.5 2.5M10 2h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
 					</svg>
 				{:else if kind === "log" && timelineEmoji}
 					<span class="fulcrum-activity-timeline__emoji" aria-hidden="true">{timelineEmoji}</span>

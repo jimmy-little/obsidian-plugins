@@ -53,7 +53,7 @@
 		};
 	}
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
-	import {indexRevision, reminderRevision, settingsRevision} from "../fulcrum/stores";
+	import {indexRevision, reminderRevision, settingsRevision, timerRevision} from "../fulcrum/stores";
 	import {loadProjectReminderTotals} from "../daybook/openReminderCounts";
 	import {isDoneStatus, parseDoneStatusSet, parseList} from "../fulcrum/settingsDefaults";
 	import type {AtomicNoteRow, ProjectRollup} from "../fulcrum/types";
@@ -316,6 +316,11 @@
 			})()
 		: [];
 
+	function timeSegmentsFor(path: string, _rev: number) {
+		return plugin.timer.timeSegmentsByProject().get(path) ?? [];
+	}
+	$: projectTimeSegments = timeSegmentsFor(projectPath, $timerRevision);
+
 	$: activityRows = rollup
 		? buildActivityRowModels(rollup, logEntries, {
 				projectPath,
@@ -325,6 +330,8 @@
 				formatTracked: formatTrackedMinutesShort,
 				editLogEntry: (entry) =>
 					plugin.openEditLogEntryModal(projectPath, entry, () => loadLogActivity()),
+				timeSegments: projectTimeSegments,
+				openTimeSegment: (seg) => plugin.timer.editTimeSegment(seg),
 			})
 		: [];
 

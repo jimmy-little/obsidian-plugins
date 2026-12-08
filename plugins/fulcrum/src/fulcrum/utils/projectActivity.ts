@@ -28,7 +28,7 @@ export type ActivityChip = {
 
 export type ActivityRowModel = {
 	id: string;
-	kind: "note" | "task" | "log" | "meeting";
+	kind: "note" | "task" | "log" | "meeting" | "time";
 	sortMs: number;
 	title: string;
 	chips: ActivityChip[];
@@ -43,6 +43,56 @@ export type ActivityRowModel = {
 	/** For aggregated feeds: CSS color for timeline accent. */
 	accentColorCss?: string;
 };
+
+/** A tracked time entry (Daybook), counted toward a project. */
+export type TimeSegmentActivity = {
+	id: string;
+	/** Timer key: note path, or `r:<UUID>` for a reminder. */
+	key: string;
+	/** Entry label, or the target's name when it has none. */
+	title: string;
+	startMs: number;
+	/** Null while running. */
+	endMs: number | null;
+};
+
+function timeSegmentSortMs(seg: TimeSegmentActivity): number {
+	return seg.endMs ?? seg.startMs;
+}
+
+function pad2(n: number): string {
+	return String(n).padStart(2, "0");
+}
+
+function clockText(ms: number): string {
+	const d = new Date(ms);
+	return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function chipsForTimeSegment(seg: TimeSegmentActivity, formatTracked: (n: number) => string): ActivityChip[] {
+	const c: ActivityChip[] = [];
+	const day = formatShortMonthDayFromMs(seg.startMs);
+	const range = seg.endMs == null ? `${clockText(seg.startMs)}–now` : `${clockText(seg.startMs)}–${clockText(seg.endMs)}`;
+	c.push({kind: "date", label: day ? `${day} ${range}` : range});
+	if (seg.endMs == null) c.push({kind: "tracked", label: "running"});
+	else c.push({kind: "tracked", label: formatTracked(Math.max(0, Math.round((seg.endMs - seg.startMs) / 60000)))});
+	return c;
+}
+
+function timeSegmentRow(
+	seg: TimeSegmentActivity,
+	formatTracked: (n: number) => string,
+	open: (seg: TimeSegmentActivity) => void,
+): ActivityRowModel {
+	return {
+		id: `time:${seg.key}:${seg.id}`,
+		kind: "time",
+		sortMs: timeSegmentSortMs(seg),
+		title: seg.title,
+		chips: chipsForTimeSegment(seg, formatTracked),
+		open: () => open(seg),
+	};
+}
 
 export type NextUpItem = {
 	kind: "task" | "note";
@@ -367,6 +417,9 @@ export function buildActivityRowModels(
 		formatTracked: (n: number) => string;
 		/** When set, clicking an inline log row opens this (edit/delete) instead of the project note. */
 		editLogEntry?: (entry: ProjectLogActivityEntry) => void;
+		/** Tracked time entries counted toward this project. */
+		timeSegments?: TimeSegmentActivity[];
+		openTimeSegment?: (seg: TimeSegmentActivity) => void;
 	},
 ): ActivityRowModel[] {
 	const items: ActivityRowModel[] = [];
@@ -425,6 +478,9 @@ export function buildActivityRowModels(
 			timelineEmoji: leadingTimelineEmojiFromNoteType(e.noteType),
 		});
 	}
+	for (const seg of deps.timeSegments ?? []) {
+		items.push(timeSegmentRow(seg, deps.formatTracked, deps.openTimeSegment ?? (() => undefined)));
+	}
 	items.sort((a, b) => b.sortMs - a.sortMs);
 	return items;
 }
@@ -432,6 +488,8 @@ export function buildActivityRowModels(
 export type ProjectActivityInput = {
 	rollup: ProjectRollup;
 	logEntries: ProjectLogActivityEntry[];
+	/** Tracked time entries counted toward the project (aggregated feed). */
+	timeSegments?: TimeSegmentActivity[];
 };
 
 /** Weekly review grouping: meetings, tasks (created + completed), challenge notes, other notes, project-log quick notes. */
@@ -869,12 +927,13 @@ export function buildAggregatedActivityRows(
 		openProject: (path: string) => void;
 		formatTracked: (n: number) => string;
 		lastNDaysMs: number;
+		openTimeSegment?: (seg: TimeSegmentActivity) => void;
 	},
 ): ActivityRowModel[] {
 	const items: ActivityRowModel[] = [];
 	const cutoffMs = Date.now() - deps.lastNDaysMs;
 
-	for (const {rollup, logEntries} of inputs) {
+	for (const {rollup, logEntries, timeSegments} of inputs) {
 		const projectPath = rollup.project.file.path;
 		const projectName = rollup.project.name;
 		const accentColorCss = rollup.accentColorCss;
@@ -955,6 +1014,11 @@ export function buildAggregatedActivityRows(
 				projectName,
 				accentColorCss,
 			});
+		}
+		for (const seg of timeSegments ?? []) {
+			if (timeSegmentSortMs(seg) < cutoffMs) continue;
+			const row = timeSegmentRow(seg, deps.formatTracked, deps.openTimeSegment ?? (() => undefined));
+			items.push({...row, chips: addProjectChip(row.chips), projectName, accentColorCss});
 		}
 	}
 

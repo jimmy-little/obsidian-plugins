@@ -23,6 +23,8 @@ import {DaybookTimerBackend} from "./daybookTimerBackend";
 import {isReminderTimerKey} from "./daybookTimeStore";
 import {TimerControl} from "./timerControl";
 import {StartTimerModal} from "./StartTimerModal";
+import {TimerEntryModal} from "./TimerEntryModal";
+import type {TimeSegmentActivity} from "../fulcrum/utils/projectActivity";
 import {syncReminderTimerButtons} from "../daybook/reminderCard";
 import {timerRevision} from "../fulcrum/stores";
 import type {TimerSettings, QuickStartGroupBy} from "./settings";
@@ -1695,6 +1697,40 @@ export class TimerModule {
 	projectPathForKey(key: string): string | null {
 		const live = isReminderTimerKey(key) ? this.reminderProjects.get(key) ?? null : this.projectPathForNote(key);
 		return live ?? this.daybook?.storedProject(key) ?? null;
+	}
+
+	/**
+	 * Daybook time entries as activity-feed segments, grouped by the project note they count toward. Entries
+	 * with no known project are left out. Empty unless time entries live on Daybook.
+	 */
+	timeSegmentsByProject(): Map<string, TimeSegmentActivity[]> {
+		const out = new Map<string, TimeSegmentActivity[]>();
+		if (!this.daybook) return out;
+		for (const key of this.daybook.paths()) {
+			const project = this.projectPathForKey(key);
+			if (!project) continue;
+			for (const e of this.daybook.entriesFor(key)) {
+				if (e.startTime == null) continue;
+				const list = out.get(project) ?? [];
+				list.push({
+					id: e.id,
+					key,
+					title: e.label?.trim() || this.timerTargetName(key, e),
+					startMs: e.startTime,
+					endMs: e.endTime,
+				});
+				out.set(project, list);
+			}
+		}
+		return out;
+	}
+
+	/** Open the time entry editor for one entry (from an activity feed row). */
+	editTimeSegment(seg: Pick<TimeSegmentActivity, "key" | "id">): void {
+		if (!this.control || !this.daybook) return;
+		const entry = this.daybook.entriesFor(seg.key).find((e) => e.id === seg.id);
+		if (!entry) return;
+		new TimerEntryModal(this.app, this.control, seg.key, this.timerTargetName(seg.key, entry), entry).open();
 	}
 
 	/** The project's color as Fulcrum shows it on task cards (indexed color, else the note's color field). */

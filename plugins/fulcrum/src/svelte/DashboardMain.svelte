@@ -8,7 +8,7 @@
 	import type {RemindersBridge} from "../conduit/remindersBridge";
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {IndexedMeeting} from "../fulcrum/types";
-	import {areaFilterState, indexRevision, settingsRevision, calendarTaskDragActive, setCalendarTaskDragActive} from "../fulcrum/stores";
+	import {areaFilterState, indexRevision, settingsRevision, timerRevision, calendarTaskDragActive, setCalendarTaskDragActive} from "../fulcrum/stores";
 	import {
 		buildAreaLifeModeMap,
 		filterProjectsByAreaFocus,
@@ -310,6 +310,7 @@
 		void sRev;
 		void areaFilter;
 		void lifeModeMap;
+		void $timerRevision;
 		const active = filterProjectsByAreaFocus(
 			plugin.vaultIndex.getActiveProjects(plugin.settings),
 			areaFilter,
@@ -323,13 +324,16 @@
 				DASHBOARD_ACTIVITY_MAX_DAYS,
 				Math.max(1, plugin.settings.globalActivityDisplayDays ?? DASHBOARD_ACTIVITY_MAX_DAYS),
 			);
-			aggregatedActivity = buildAggregatedActivityRows(valid, {
+			const segments = plugin.timer.timeSegmentsByProject();
+			const withTime = valid.map((v) => ({...v, timeSegments: segments.get(v.rollup.project.file.path) ?? []}));
+			aggregatedActivity = buildAggregatedActivityRows(withTime, {
 				doneTask,
 				openPath: openFile,
 				openTask: (t) => plugin.openIndexedTask(t, hoverParentLeaf),
 				openProject: (path) => openFile(path),
 				formatTracked: formatTrackedMinutesShort,
 				lastNDaysMs: days * 86400000,
+				openTimeSegment: (seg) => plugin.timer.editTimeSegment(seg),
 			}).slice(0, DASHBOARD_ACTIVITY_MAX_ROWS);
 			healthSummaries = buildProjectHealthSummaries(valid, plugin.settings);
 			statTiles = buildDashboardStatTiles(healthSummaries, aggregatedActivity);
