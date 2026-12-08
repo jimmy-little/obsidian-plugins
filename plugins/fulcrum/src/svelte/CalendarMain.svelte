@@ -282,7 +282,6 @@
 	/** Daybook time entries in the visible range, as timed blocks (project view: that project's only). */
 	$: timeEntryEvents = ((): import("../fulcrum/utils/calendarEvents").CalendarEvent[] => {
 		void $timerRevision;
-		if (!timerLayers.calendarShowLogged) return [];
 		const rangeStart = new Date(startDate);
 		rangeStart.setHours(0, 0, 0, 0);
 		const rangeEnd = addDays(rangeStart, Math.max(dayCount, 1));
