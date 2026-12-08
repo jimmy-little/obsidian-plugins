@@ -10,6 +10,7 @@
  * name: its linked Reminders list), section, tags (any of), tags include (all of), completed, flagged,
  * search, limit. Shows open reminders unless `completed: true` (only completed) or `completed: all`.
  */
+import {convertReminderToTaskNote} from "../daybook/reminderToTaskNote";
 import {Notice, Platform, TFile, type MarkdownPostProcessorContext} from "obsidian";
 import {daybookConnection} from "../daybook/connection";
 import {projectsByReminderList, renderReminderCards} from "../daybook/reminderCard";
@@ -168,6 +169,8 @@ function render(
 			showProject: !config.project,
 			openProject: (p) => void plugin.openProjectSummary(p.file.path),
 			onChanged: reload,
+			timer: plugin.timer?.control ?? null,
+			onConvert: (r, p) => convertReminderToTaskNote(plugin, r, p, bridge).then(() => reload()),
 		},
 		// Sections only in Reminders' own order (not when the block sorts by due).
 		{sections: !config.due},

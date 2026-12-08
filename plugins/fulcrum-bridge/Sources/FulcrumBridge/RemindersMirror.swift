@@ -387,6 +387,15 @@ actor RemindersMirror {
 		await syncNow()
 	}
 
+	/// Delete a reminder (and its subtasks) into Reminders' Recently Deleted, where it can be restored
+	/// for 30 days. EventKit's remove deletes for good, so this goes through remctl like the other writes
+	/// that need Reminders' own behavior.
+	func trash(reminderUUID: String) async throws {
+		let n = try numericId(for: reminderUUID)
+		_ = try runCLI(remctlPath, ["delete", String(n), "--force", "--json"])
+		await syncNow()
+	}
+
 	// MARK: - Daybook
 
 	private func post(config: MirrorConfig, body: [String: Any]) async throws -> [String: Int] {

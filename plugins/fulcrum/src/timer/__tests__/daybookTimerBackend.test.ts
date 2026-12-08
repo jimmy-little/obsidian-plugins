@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {DaybookTimeStore, type DaybookDeps, type DaybookTimeRow, type HttpResult, type PendingOp} from "../daybookTimeStore";
 import {DaybookTimerBackend} from "../daybookTimerBackend";
+import {TimerControl} from "../timerControl";
 import {readTimerEntriesFromFm, setTimerEntryProvider} from "../../fulcrum/utils/timerEntries";
 import {DEFAULT_TIMER_SETTINGS} from "../settings";
 import type {TimeEntry} from "../types";
@@ -225,5 +226,116 @@ describe("DaybookTimerBackend projects", () => {
 			h.saved().flatMap((op) => (op.kind === "put" ? [[op.id, op.body.project_path]] : [])),
 		);
 		expect(bodies).toEqual({[A]: "40 Projects/P/P.md", [B]: null});
+	});
+});
+
+describe("DaybookTimerBackend one timer at a time", () => {
+	it("starting a timer ends the running one at the new start, on any note or reminder", async () => {
+		const h = setup([row(A, N1, "2026-12-02T09:00:00Z", null)]);
+		h.setOnline(false);
+		await h.backend.ensureLoaded();
+		h.setOnline(true);
+		await h.backend.refreshAll();
+		h.setOnline(false);
+		const start = Date.parse("2026-12-02T10:00:00Z");
+		h.backend.saveEntry("r:ABC", entry({id: B, startTime: start}));
+		expect(h.backend.entriesFor(N1)[0]!.endTime).toBe(start);
+		expect(h.backend.running().map((r) => r.key)).toEqual(["r:ABC"]);
+		expect(h.sources.at(-1)).toBe("remote");
+		expect(h.changes.at(-1)).toEqual([N1]);
+		const body = h.saved().find((op) => op.kind === "put" && op.id === B);
+		expect(body && body.kind === "put" && body.body.reminder_uuid).toBe("ABC");
+		expect(body && body.kind === "put" && body.body.note_path).toBeNull();
+	});
+
+	it("a backdated start under a newer running timer ends where the newer one began", async () => {
+		const h = setup([row(A, N1, "2026-12-02T10:00:00Z", null)]);
+		await h.backend.ensureLoaded();
+		h.setOnline(false);
+		h.backend.saveEntry(N2, entry({id: B, startTime: Date.parse("2026-12-02T09:00:00Z")}));
+		expect(h.backend.entriesFor(N2)[0]!.endTime).toBe(Date.parse("2026-12-02T10:00:00Z"));
+		expect(h.backend.running().map((r) => r.entry.id)).toEqual([A]);
+	});
+
+	it("stopping or editing a running timer doesn't touch others", async () => {
+		const h = setup([row(A, N1, "2026-12-02T09:00:00Z", null), row(B, N2, "2026-12-02T08:00:00Z", "2026-12-02T08:30:00Z")]);
+		await h.backend.ensureLoaded();
+		h.setOnline(false);
+		const e = h.backend.entriesFor(N1)[0]!;
+		h.backend.saveEntry(N1, {...e, label: "renamed"});
+		expect(h.backend.running().map((r) => r.entry.id)).toEqual([A]);
+		expect(h.backend.entriesFor(N2)[0]!.endTime).toBe(Date.parse("2026-12-02T08:30:00Z"));
+	});
+});
+
+describe("TimerControl", () => {
+	const at = (iso: string) => Date.parse(iso);
+	async function control(rows: DaybookTimeRow[], now: number) {
+		const h = setup(rows);
+		await h.backend.ensureLoaded();
+		h.setOnline(false);
+		const projects: Array<[string, string | null]> = [];
+		let t = now;
+		const c = new TimerControl(h.backend, (k, p) => projects.push([k, p]), () => t);
+		return {h, c, projects, setNow: (ms: number) => { t = ms; }};
+	}
+
+	it("start ends the running timer, and remembers a reminder's project", async () => {
+		const {h, c, projects} = await control([row(A, N1, "2026-12-02T09:00:00Z", null)], at("2026-12-02T10:00:00Z"));
+		c.start({key: "r:ABC", label: "Call vendor", projectPath: "40 Projects/P.md"});
+		expect(c.current()?.key).toBe("r:ABC");
+		expect(c.current()?.entry.label).toBe("Call vendor");
+		expect(h.backend.entriesFor(N1)[0]!.endTime).toBe(at("2026-12-02T10:00:00Z"));
+		expect(projects).toEqual([["r:ABC", "40 Projects/P.md"]]);
+		const put = h.saved().find((op) => op.kind === "put" && op.body.reminder_uuid === "ABC");
+		expect(put?.kind === "put" && put.body.project_path).toBe("40 Projects/P.md");
+	});
+
+	it("toggle stops the running target; starting it again while running does nothing", async () => {
+		const {c, setNow} = await control([], at("2026-12-02T10:00:00Z"));
+		c.start({key: N1, label: "One"});
+		c.start({key: N1, label: "One"});
+		expect(c.current()?.entry.startTime).toBe(at("2026-12-02T10:00:00Z"));
+		setNow(at("2026-12-02T10:30:00Z"));
+		c.toggle({key: N1, label: "One"});
+		expect(c.current()).toBeNull();
+	});
+
+	it("setStart moves the start back, but not into the future or over the previous entry", async () => {
+		const {c} = await control(
+			[row(A, N1, "2026-12-02T08:00:00Z", "2026-12-02T09:00:00Z"), row(B, N1, "2026-12-02T09:30:00Z", null)],
+			at("2026-12-02T10:00:00Z"),
+		);
+		c.setStart(N1, B, at("2026-12-02T09:20:00Z"));
+		expect(c.current()?.entry.startTime).toBe(at("2026-12-02T09:20:00Z"));
+		c.setStart(N1, B, at("2026-12-02T08:30:00Z"));
+		expect(c.current()?.entry.startTime).toBe(at("2026-12-02T09:00:00Z"));
+		c.setStart(N1, B, at("2026-12-02T11:00:00Z"));
+		expect(c.current()?.entry.startTime).toBe(at("2026-12-02T10:00:00Z"));
+	});
+
+	it("recent lists other targets newest first", async () => {
+		const {c} = await control(
+			[
+				row(A, N1, "2026-12-01T08:00:00Z", "2026-12-01T09:00:00Z", "one"),
+				row(B, N2, "2026-12-02T08:00:00Z", "2026-12-02T09:00:00Z", "two"),
+				row(C, "30 Work/Three.md", "2026-12-02T09:30:00Z", null, "three"),
+			],
+			at("2026-12-02T10:00:00Z"),
+		);
+		expect(c.recent().map((r) => r.label)).toEqual(["two", "one"]);
+	});
+
+	it("save edits or adds entries and rejects bad times; remove deletes", async () => {
+		const {h, c} = await control([row(A, N1, "2026-12-02T08:00:00Z", "2026-12-02T09:00:00Z", "one")], at("2026-12-02T10:00:00Z"));
+		c.save(N1, {id: A, label: "renamed", startTime: at("2026-12-02T08:15:00Z"), endTime: at("2026-12-02T09:00:00Z"), tags: []});
+		expect(c.entries(N1)[0]).toMatchObject({label: "renamed", startTime: at("2026-12-02T08:15:00Z"), duration: 45 * 60_000});
+		c.save("r:ABC", {label: "by hand", startTime: at("2026-12-02T07:00:00Z"), endTime: at("2026-12-02T07:30:00Z"), tags: ["x"]});
+		expect(c.entries("r:ABC")).toHaveLength(1);
+		expect(() => c.save(N1, {label: "", startTime: at("2026-12-02T09:00:00Z"), endTime: at("2026-12-02T08:00:00Z"), tags: []})).toThrow(/before the start/);
+		expect(() => c.save(N1, {label: "", startTime: at("2026-12-02T11:00:00Z"), endTime: null, tags: []})).toThrow(/future/);
+		c.remove(N1, A);
+		expect(c.entries(N1)).toHaveLength(0);
+		expect(h.sources).toContain("remote");
 	});
 });

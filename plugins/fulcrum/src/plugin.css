@@ -11519,3 +11519,388 @@ a.fulcrum-task-card__reminder-link:hover {
 	width: 1em;
 	color: var(--text-accent);
 }
+/* ── Timer panel (Daybook mode, in the Timer / Active timers sidebar view) ──
+   Built from Fulcrum's own pieces: the left-accent card shell (.fulcrum-accent-left-card, as on task
+   cards and project tiles) in the project's color, Today's section titles, and the main view background,
+   so it reads like the rest of Fulcrum rather than the sidebar chrome. */
+.workspace-leaf-content .view-content.fulcrum-timer-panel-host {
+	background: var(--background-primary);
+	padding: 0;
+}
+.fulcrum-timer-panel {
+	--fulcrum-timer-accent: var(--interactive-accent);
+	display: flex;
+	flex-direction: column;
+	gap: 1.15rem;
+	padding: 0.75rem 0.7rem 1rem;
+}
+.fulcrum-timer-panel button {
+	box-shadow: none;
+}
+/* Running / idle card: the task-card shell, a bit larger */
+.fulcrum-timer-panel__card {
+	padding: 0.6rem 0.65rem 0.65rem calc(var(--fulcrum-accent-stripe-w) + 0.65rem);
+}
+.fulcrum-timer-panel__card.is-idle {
+	--fulcrum-accent-stripe: var(--background-modifier-border);
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+.fulcrum-timer-panel__idle-icon,
+.fulcrum-timer-panel__action-icon,
+.fulcrum-timer-panel__bell {
+	display: inline-flex;
+	flex: none;
+}
+.fulcrum-timer-panel__idle-icon svg,
+.fulcrum-timer-panel__action-icon svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+.fulcrum-timer-panel__bell {
+	margin-right: 0.3em;
+	color: var(--text-muted);
+	vertical-align: -0.1em;
+}
+.fulcrum-timer-panel__bell svg {
+	width: 0.85em;
+	height: 0.85em;
+}
+.fulcrum-timer-panel__card-top {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.5rem;
+}
+.fulcrum-timer-panel__card-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.1rem;
+}
+.fulcrum-timer-panel__project {
+	font-size: 0.72rem;
+	font-weight: 650;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--fulcrum-timer-accent);
+	text-decoration: none;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.fulcrum-timer-panel__name {
+	font-size: 1.05em;
+	font-weight: 600;
+	color: var(--text-normal);
+	text-decoration: none;
+	line-height: 1.3;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.fulcrum-timer-panel__name:hover {
+	color: var(--text-accent);
+}
+.fulcrum-timer-panel__project:hover {
+	text-decoration: underline;
+}
+.fulcrum-timer-panel__stop {
+	flex: none;
+	width: 1.9rem;
+	height: 1.9rem;
+	padding: 0;
+	border: none;
+	border-radius: 999px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--fulcrum-timer-accent);
+	color: var(--text-on-accent);
+	cursor: pointer;
+}
+.fulcrum-timer-panel__stop:hover {
+	background: var(--fulcrum-timer-accent);
+	filter: brightness(1.12);
+}
+.fulcrum-timer-panel__stop svg {
+	width: 0.7rem;
+	height: 0.7rem;
+	fill: currentColor;
+}
+.fulcrum-timer-panel__clock-row {
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 0.25rem 0.5rem;
+	margin-top: 0.45rem;
+}
+.fulcrum-timer-panel__elapsed {
+	font-size: 1.9rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.02em;
+	line-height: 1;
+	color: var(--fulcrum-timer-accent);
+}
+.fulcrum-timer-panel__adjust {
+	display: inline-flex;
+	align-items: center;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 999px;
+	overflow: hidden;
+}
+.fulcrum-timer-panel__nudge {
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	padding: 0.15rem 0.5rem;
+	height: auto;
+	cursor: pointer;
+}
+.fulcrum-timer-panel__nudge:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+.fulcrum-timer-panel__start-input {
+	border: none;
+	border-left: 1px solid var(--background-modifier-border);
+	border-right: 1px solid var(--background-modifier-border);
+	border-radius: 0;
+	background: transparent;
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	padding: 0.15rem 0.35rem;
+	height: auto;
+}
+.fulcrum-timer-panel__start-input::-webkit-calendar-picker-indicator {
+	display: none;
+}
+/* Start actions: Fulcrum's pill buttons */
+.fulcrum-timer-panel__actions {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+}
+.fulcrum-timer-panel__action {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 0.45rem;
+	width: 100%;
+	height: auto;
+	padding: 0.4rem 0.7rem;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	text-align: left;
+	cursor: pointer;
+}
+.fulcrum-timer-panel__action:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+.fulcrum-timer-panel__action.is-primary {
+	border-color: transparent;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-weight: 600;
+}
+.fulcrum-timer-panel__action.is-primary:hover {
+	background: var(--interactive-accent-hover);
+	color: var(--text-on-accent);
+}
+.fulcrum-timer-panel__action-text {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+/* Sections: Today's block titles */
+.fulcrum-timer-panel__section {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+}
+.fulcrum-timer-panel__heading {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+	min-width: 0;
+}
+.fulcrum-timer-panel__title {
+	margin: 0;
+	flex: none;
+	font-size: 0.72rem;
+	font-weight: 650;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+}
+.fulcrum-timer-panel__heading-target {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-normal);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+.fulcrum-timer-panel__totals {
+	margin-top: -0.2rem;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+.fulcrum-timer-panel__entries {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+}
+/* Entry and recent rows: compact task cards */
+.fulcrum-timer-panel__entry,
+.fulcrum-timer-panel__recent-row {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.35rem 0.5rem 0.4rem calc(var(--fulcrum-accent-stripe-w) + 0.5rem);
+	cursor: pointer;
+	min-width: 0;
+}
+.fulcrum-timer-panel__entry:hover,
+.fulcrum-timer-panel__entry:focus-visible,
+.fulcrum-timer-panel__recent-row:hover {
+	background: color-mix(in srgb, var(--background-modifier-hover) 60%, color-mix(in srgb, var(--background-secondary) 55%, var(--background-primary)));
+	outline: none;
+}
+.fulcrum-timer-panel__recent-row {
+	padding-left: calc(var(--fulcrum-accent-stripe-w) + 0.3rem);
+}
+.fulcrum-timer-panel__recent-row.is-focused {
+	background: color-mix(in srgb, var(--fulcrum-timer-accent) 12%, var(--background-primary));
+}
+.fulcrum-timer-panel__entry-main,
+.fulcrum-timer-panel__recent-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.05rem;
+}
+.fulcrum-timer-panel__entry-label,
+.fulcrum-timer-panel__recent-name {
+	font-size: var(--font-ui-small);
+	font-weight: 500;
+	color: var(--text-normal);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.fulcrum-timer-panel__entry-when,
+.fulcrum-timer-panel__recent-meta {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.fulcrum-timer-panel__entry-dur {
+	flex: none;
+	font-size: var(--font-ui-small);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+}
+.fulcrum-timer-panel__entry.is-running .fulcrum-timer-panel__entry-dur {
+	color: var(--fulcrum-timer-accent);
+}
+.fulcrum-timer-panel__empty {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+.fulcrum-timer-panel__entries-foot {
+	display: flex;
+	justify-content: space-between;
+}
+.fulcrum-timer-panel__link-btn {
+	border: none;
+	background: transparent;
+	color: var(--text-accent);
+	font-size: var(--font-ui-smaller);
+	padding: 0.1rem 0.25rem;
+	height: auto;
+	cursor: pointer;
+}
+.fulcrum-timer-panel__link-btn:hover {
+	text-decoration: underline;
+	background: transparent;
+}
+.fulcrum-timer-panel__play {
+	flex: none;
+	width: 1.6rem;
+	height: 1.6rem;
+	padding: 0;
+	border: none;
+	border-radius: 999px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: color-mix(in srgb, var(--fulcrum-timer-accent) 16%, transparent);
+	color: var(--fulcrum-timer-accent);
+	cursor: pointer;
+}
+.fulcrum-timer-panel__play:hover {
+	background: var(--fulcrum-timer-accent);
+	color: var(--text-on-accent);
+}
+.fulcrum-timer-panel__play svg {
+	width: 0.65rem;
+	height: 0.65rem;
+	fill: currentColor;
+}
+.fulcrum-start-timer-suggestion__detail {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.fulcrum-timer-entry-modal__target {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	margin-bottom: 0.5rem;
+}
+
+/* Play / stop on reminder cards */
+.fulcrum-reminder-timer-btn,
+.fulcrum-reminder-more-btn {
+	flex: none;
+	align-self: center;
+	color: var(--text-faint);
+}
+.fulcrum-reminder-more-btn {
+	opacity: 0;
+}
+.fulcrum-task-card--reminder:hover .fulcrum-reminder-more-btn,
+.fulcrum-reminder-more-btn:focus-visible,
+body.is-mobile .fulcrum-reminder-more-btn {
+	opacity: 1;
+}
+.fulcrum-task-card--reminder:hover .fulcrum-reminder-timer-btn,
+.fulcrum-task-card--reminder:hover .fulcrum-reminder-more-btn {
+	color: var(--text-muted);
+}
+.fulcrum-reminder-timer-btn.is-running {
+	color: var(--interactive-accent);
+}
+.fulcrum-reminder-timer-btn svg,
+.fulcrum-reminder-more-btn svg {
+	width: 0.95em;
+	height: 0.95em;
+}
