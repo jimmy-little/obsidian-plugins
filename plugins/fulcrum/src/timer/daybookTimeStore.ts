@@ -20,6 +20,23 @@ export interface DaybookTimeRow {
 	tags?: string[] | null;
 	/** Vault path of the project note the time counts toward. */
 	project_path?: string | null;
+	/** Apple Reminder the time was on (uppercase UUID), when it was on a reminder. */
+	reminder_uuid?: string | null;
+}
+
+/**
+ * Entries are grouped by a key: the note's vault path, or `r:<UUID>` for time on an Apple Reminder (no
+ * note). A row with both counts as the note's.
+ */
+export const REMINDER_KEY_PREFIX = "r:";
+export const reminderTimerKey = (uuid: string) => `${REMINDER_KEY_PREFIX}${uuid.toUpperCase()}`;
+export const isReminderTimerKey = (key: string) => key.startsWith(REMINDER_KEY_PREFIX);
+export const reminderUuidFromKey = (key: string) => (isReminderTimerKey(key) ? key.slice(REMINDER_KEY_PREFIX.length) : null);
+
+/** The grouping key of a server row, or null for rows that belong to neither (phone activities). */
+export function rowKey(row: Pick<DaybookTimeRow, "note_path" | "reminder_uuid">): string | null {
+	if (row.note_path) return row.note_path;
+	return row.reminder_uuid ? reminderTimerKey(row.reminder_uuid) : null;
 }
 
 export interface DaybookConfig {
@@ -60,7 +77,9 @@ export interface PutBody {
 	started_at: string;
 	ended_at: string | null;
 	label: string | null;
-	note_path: string;
+	/** Null for time on a reminder (then `reminder_uuid` is set). */
+	note_path: string | null;
+	reminder_uuid?: string | null;
 	tags: string[];
 	source: string;
 	/** Vault path of the project note; null when the note has none (the server then keeps what it has). */
@@ -95,13 +114,15 @@ export function rowToEntry(row: DaybookTimeRow): TimeEntry {
 	};
 }
 
-export function entryToBody(entry: TimeEntry, notePath: string, projectPath: string | null = null): PutBody {
+export function entryToBody(entry: TimeEntry, key: string, projectPath: string | null = null): PutBody {
 	if (entry.startTime == null) throw new Error("a time entry needs a start time");
+	const reminder = reminderUuidFromKey(key);
 	return {
 		started_at: iso(entry.startTime),
 		ended_at: entry.endTime == null ? null : iso(entry.endTime),
 		label: entry.label ? entry.label : null,
-		note_path: notePath,
+		note_path: reminder ? null : key,
+		...(reminder ? {reminder_uuid: reminder} : {}),
 		tags: entry.tags ?? [],
 		source: SOURCE,
 		project_path: projectPath,
@@ -198,10 +219,13 @@ export class DaybookTimeStore {
 	async listRunning(): Promise<Array<{notePath: string; entry: TimeEntry}>> {
 		const rows = (await this.get<DaybookTimeRow[]>(`/v1/time-entries?running=true&limit=200`)) ?? [];
 		const byId = new Map<string, {notePath: string; entry: TimeEntry}>();
-		for (const r of rows) if (r.note_path) byId.set(r.id, {notePath: r.note_path, entry: rowToEntry(r)});
+		for (const r of rows) {
+			const key = rowKey(r);
+			if (key) byId.set(r.id, {notePath: key, entry: rowToEntry(r)});
+		}
 		for (const op of this.queue) {
 			if (op.kind === "delete") byId.delete(op.id);
-			else if (op.body.ended_at == null) byId.set(op.id, {notePath: op.body.note_path, entry: this.bodyToEntry(op.id, op.body)});
+			else if (op.body.ended_at == null) byId.set(op.id, {notePath: bodyKey(op.body), entry: this.bodyToEntry(op.id, op.body)});
 			else byId.delete(op.id);
 		}
 		return [...byId.values()];
@@ -211,14 +235,17 @@ export class DaybookTimeStore {
 	 * Every entry on every note (the whole history is a few hundred rows a year), with unsent edits applied.
 	 * Null when the server can't be reached, so callers keep what they have instead of showing nothing.
 	 */
-	async listAll(): Promise<Array<{notePath: string; entry: TimeEntry}> | null> {
+	async listAll(): Promise<Array<{notePath: string; entry: TimeEntry; projectPath?: string | null}> | null> {
 		const rows = await this.get<DaybookTimeRow[]>(`/v1/time-entries?limit=2000`);
 		if (!rows) return null;
-		const byId = new Map<string, {notePath: string; entry: TimeEntry}>();
-		for (const r of rows) if (r.note_path) byId.set(r.id, {notePath: r.note_path, entry: rowToEntry(r)});
+		const byId = new Map<string, {notePath: string; entry: TimeEntry; projectPath?: string | null}>();
+		for (const r of rows) {
+			const key = rowKey(r);
+			if (key) byId.set(r.id, {notePath: key, entry: rowToEntry(r), projectPath: r.project_path ?? null});
+		}
 		for (const op of this.queue) {
 			if (op.kind === "delete") byId.delete(op.id);
-			else byId.set(op.id, {notePath: op.body.note_path, entry: this.bodyToEntry(op.id, op.body)});
+			else byId.set(op.id, {notePath: bodyKey(op.body), entry: this.bodyToEntry(op.id, op.body), projectPath: op.body.project_path});
 		}
 		return [...byId.values()];
 	}
@@ -228,10 +255,13 @@ export class DaybookTimeStore {
 		const rows =
 			(await this.get<DaybookTimeRow[]>(`/v1/time-entries?from=${from}&to=${to}&limit=2000`)) ?? [];
 		const byId = new Map<string, {notePath: string; entry: TimeEntry}>();
-		for (const r of rows) if (r.note_path) byId.set(r.id, {notePath: r.note_path, entry: rowToEntry(r)});
+		for (const r of rows) {
+			const key = rowKey(r);
+			if (key) byId.set(r.id, {notePath: key, entry: rowToEntry(r)});
+		}
 		for (const op of this.queue) {
 			if (op.kind === "delete") byId.delete(op.id);
-			else byId.set(op.id, {notePath: op.body.note_path, entry: this.bodyToEntry(op.id, op.body)});
+			else byId.set(op.id, {notePath: bodyKey(op.body), entry: this.bodyToEntry(op.id, op.body)});
 		}
 		return [...byId.values()].filter(({entry}) => {
 			if (entry.startTime == null) return false;
@@ -246,7 +276,7 @@ export class DaybookTimeStore {
 		const byId = new Map(base.map((e) => [e.id, e]));
 		for (const op of this.queue) {
 			if (op.kind === "delete") byId.delete(op.id);
-			else if (op.body.note_path === notePath) byId.set(op.id, this.bodyToEntry(op.id, op.body));
+			else if (bodyKey(op.body) === notePath) byId.set(op.id, this.bodyToEntry(op.id, op.body));
 		}
 		return [...byId.values()];
 	}
@@ -359,6 +389,8 @@ export class DaybookTimeStore {
 		else clearTimeout(handle as ReturnType<typeof setTimeout>);
 	}
 }
+
+const bodyKey = (b: PutBody): string => b.note_path ?? reminderTimerKey(b.reminder_uuid ?? "");
 
 const auth = (cfg: DaybookConfig) => ({Authorization: `Bearer ${cfg.token}`});
 const join = (base: string, path: string) => `${base.replace(/\/+$/, "")}${path}`;
