@@ -837,9 +837,12 @@
 		border-radius: var(--radius-s, 6px);
 	}
 	.orbit-banner__avatar img {
-		max-width: 100%;
-		max-height: 100%;
+		/* Fill the frame and crop the overflow, so non-square photos never letterbox or pillarbox. */
+		width: 100%;
+		height: 100%;
 		object-fit: cover;
+		object-position: center top;
+		display: block;
 	}
 	.orbit-banner__initials {
 		font-size: var(--font-ui-large);
