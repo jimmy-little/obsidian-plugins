@@ -9155,6 +9155,11 @@ button.fulcrum-time-insight__value:hover {
 	min-height: 0;
 }
 
+/* No task selected: the properties panel (and its resize handle) collapses and the list takes the width. */
+.fulcrum-tasks-main__body--no-inspector {
+	grid-template-columns: minmax(0, 1fr);
+}
+
 .fulcrum-tasks-main__center {
 	min-width: 0;
 	min-height: 0;
@@ -11050,6 +11055,46 @@ button.fulcrum-today__feed-body:focus-visible {
 	color: var(--fulcrum-dash-text);
 }
 
+/*
+ * Light mode: the dark palette above is only for dark themes. Here the surface/text tokens come straight from
+ * the user's Obsidian theme (nothing to maintain) and Obsidian's own tokens are no longer repainted, so every
+ * Fulcrum view reads as a normal light pane. Only the synthwave accents are kept — darkened enough to read as
+ * text on a light background — along with the glows (softer, since they sit on light).
+ */
+body.theme-light .fulcrum-dashboard {
+	--fulcrum-dash-bg: var(--background-primary);
+	--fulcrum-dash-bg-alt: var(--background-secondary);
+	--fulcrum-dash-surface: var(--background-secondary);
+	--fulcrum-dash-surface-raised: var(--background-secondary-alt);
+	--fulcrum-dash-border: var(--background-modifier-border);
+	--fulcrum-dash-text: var(--text-normal);
+	--fulcrum-dash-text-muted: var(--text-muted);
+	--fulcrum-dash-text-faint: var(--text-faint);
+	--fulcrum-dash-pink: #e0187f;
+	--fulcrum-dash-cyan: #0aa5ad;
+	--fulcrum-dash-purple: #7d3cdb;
+	--fulcrum-dash-gold: #c98a00;
+	--fulcrum-dash-orange: #e0561f;
+
+	/* Stop repainting Obsidian's tokens: take whatever the theme set above this scope. */
+	--background-primary: inherit;
+	--background-secondary: inherit;
+	--background-secondary-alt: inherit;
+	--background-modifier-border: inherit;
+	--background-modifier-border-hover: inherit;
+	--background-modifier-hover: inherit;
+	--text-normal: inherit;
+	--text-muted: inherit;
+	--text-faint: inherit;
+
+	background: radial-gradient(ellipse 120% 60% at 50% -10%, var(--background-secondary), var(--background-primary) 70%);
+	color: var(--text-normal);
+}
+
+body.theme-light .fulcrum-dashboard h1 {
+	text-shadow: 0 0 12px color-mix(in srgb, var(--fulcrum-dash-pink) 30%, transparent);
+}
+
 .fulcrum-dashboard .fulcrum-standalone-with-filter__main {
 	padding: 1rem 1.15rem 0.5rem;
 }
@@ -11787,6 +11832,16 @@ a.fulcrum-task-card__reminder-link:hover {
 	-webkit-box-orient: vertical;
 	overflow: hidden;
 }
+.fulcrum-timer-panel__label {
+	margin-top: 0.1rem;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	line-height: 1.3;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
 .fulcrum-timer-panel__name:hover {
 	color: var(--text-accent);
 }
@@ -12088,6 +12143,64 @@ body.is-mobile .fulcrum-reminder-more-btn {
 	width: 0.95em;
 	height: 0.95em;
 }
+
+/* Icon autocomplete rows in settings */
+.fulcrum-icon-suggest {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.fulcrum-icon-suggest__glyph {
+	display: inline-flex;
+	color: var(--text-muted);
+}
+
+.fulcrum-icon-suggest__glyph svg {
+	width: 1rem;
+	height: 1rem;
+}
+
+/* Continue-timer play button on stopped time-entry rows in activity feeds */
+.fulcrum-activity-row__body {
+	position: relative;
+}
+
+.fulcrum-activity-row__continue {
+	position: absolute;
+	top: 0.55rem;
+	right: 0.25rem;
+	width: 1.6rem;
+	height: 1.6rem;
+	padding: 0;
+	border: none;
+	border-radius: 999px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+	color: var(--text-muted);
+	cursor: pointer;
+	opacity: 0.65;
+}
+
+.fulcrum-activity-row:hover .fulcrum-activity-row__continue,
+.fulcrum-activity-row__continue:focus-visible {
+	opacity: 1;
+}
+
+.fulcrum-activity-row__continue:hover {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.fulcrum-activity-row__continue svg {
+	width: 0.7rem;
+	height: 0.7rem;
+}
+
+
+
 
 /*
  * Shared “suite people” UI — portrait cards + inline pills.
