@@ -85,6 +85,8 @@ export interface IndexedTask {
 	areaFile: TFile | null;
 	tags: string[];
 	createdAtMs: number;
+	/** Task notes: frontmatter `dateModified` when present (more trustworthy than file mtime). */
+	modifiedAtMs?: number;
 	source: "taskNote" | "inline";
 	/** 0-based line for inline checkbox tasks. */
 	line?: number;

@@ -1,3 +1,4 @@
+import {fallbackMeetingDate} from "./utils/meetingDate";
 import {MarkdownView, type App, type Editor, TFile} from "obsidian";
 import type {FulcrumSettings} from "./settingsDefaults";
 import {resolveAreasRoot, resolveProjectsRoot} from "./settingsDefaults";
@@ -134,6 +135,16 @@ function noteQualifiesForProjectIndex(
 	const isExplicitProject = tVal === projectTypeLc;
 	const isInferredProject = s.inferProjectsInAreasFolder && tVal !== areaTypeLc;
 	return isExplicitProject || isInferredProject;
+}
+
+/** TaskNotes' own `dateModified`: unlike file mtime, a bulk edit by another tool doesn't bump it. */
+function modifiedAtMsFromFm(fm: Record<string, unknown> | undefined): number | undefined {
+	if (!fm) return undefined;
+	for (const key of ["dateModified", "modified", "updated"]) {
+		const t = Date.parse(fmString(fm, key) ?? "");
+		if (!Number.isNaN(t)) return t;
+	}
+	return undefined;
 }
 
 function createdAtMsForFile(file: TFile, fm: Record<string, unknown> | undefined): number {
@@ -567,6 +578,7 @@ export class VaultIndex {
 				const dateRaw =
 					(dateFromStart && String(dateFromStart).trim()) ||
 					fmString(fm, s.meetingDateField) ||
+					fallbackMeetingDate(file.basename, fmString(fm, "time")) ||
 					undefined;
 
 				let duration: number | undefined;
@@ -694,6 +706,7 @@ export class VaultIndex {
 					areaFile,
 					tags: parseTagsFromFm(fm),
 					createdAtMs: createdAtMsForFile(file, fm),
+					modifiedAtMs: modifiedAtMsFromFm(fm),
 					source: "taskNote",
 					trackedMinutes: readTrackedMinutesFromFm(fm, s.taskTrackedMinutesField),
 					recurrence: recFields.recurrence,
@@ -976,7 +989,12 @@ export class VaultIndex {
 				fmStartTime ||
 				(dateRaw && dateRaw.length > 10 ? dateRaw : undefined) ||
 				undefined;
-			const anchorDateMs = parseFrontmatterDateToMs(dateRaw) ?? undefined;
+			// Without an explicit date, prefer a date the note itself carries (legacy `time:`, file name) over mtime.
+			const anchorDateMs =
+				parseFrontmatterDateToMs(dateRaw) ??
+				parseFrontmatterDateToMs(fallbackMeetingDate(f.basename, fmString(fm, "time"))) ??
+				undefined;
+			const ownModifiedMs = modifiedAtMsFromFm(fm);
 			const dateSort = dateRaw
 				? dateRaw.slice(0, 10)
 				: new Date(f.stat.mtime).toISOString().slice(0, 10);
@@ -1014,7 +1032,8 @@ export class VaultIndex {
 				priority: fmString(fm, s.taskPriorityField)?.toLowerCase(),
 				projectFile,
 				anchorDateMs,
-				modifiedMs: f.stat.mtime,
+				// A rename rewrites links in other notes and bumps their mtime, so trust the note's own field first.
+				modifiedMs: ownModifiedMs ?? f.stat.mtime,
 				endTime: endTimeRaw || undefined,
 			};
 			const rows = map.get(projectFile.path) ?? [];

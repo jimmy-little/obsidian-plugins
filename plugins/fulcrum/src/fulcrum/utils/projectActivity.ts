@@ -1,3 +1,4 @@
+import {parseFrontmatterDateToMs} from "./dates";
 import {isDoneStatus} from "../settingsDefaults";
 import type {ProjectLogActivityEntry} from "../projectNote";
 import type {AtomicNoteRow, IndexedMeeting, IndexedTask, ProjectRollup} from "../types";
@@ -211,6 +212,21 @@ function chipFileModifiedMeta(fileMtimeMs: number): ActivityChip {
 		kind: "fileTouch",
 		label: formatShortMonthDayFromMs(fileMtimeMs),
 	};
+}
+
+/**
+ * When a task was last really touched: its own `dateModified`, else its scheduled/due day (if not in the
+ * future), else its created time. File mtime is deliberately not used: renaming a note rewrites links in
+ * every note that points at it, bumping their mtime without any real edit.
+ */
+export function taskTouchedMs(t: IndexedTask, nowMs: number = Date.now()): number {
+	if (t.modifiedAtMs != null) return t.modifiedAtMs;
+	for (const day of [t.scheduledDate, t.dueDate]) {
+		// Local noon of the day, so the date chip shows that calendar day in any timezone.
+		const ms = day && day.length >= 10 ? Date.parse(day.slice(0, 10) + "T12:00:00") : NaN;
+		if (!Number.isNaN(ms) && ms <= nowMs) return ms;
+	}
+	return t.createdAtMs || t.file.stat.mtime;
 }
 
 function appendFileModifiedChip(
@@ -443,9 +459,9 @@ export function buildActivityRowModels(
 		items.push({
 			id: `task:${t.file.path}:${t.line ?? 0}:${t.title.slice(0, 80)}`,
 			kind: "task",
-			sortMs: t.file.stat.mtime,
+			sortMs: taskTouchedMs(t),
 			title: t.title,
-			chips: appendFileModifiedChip(chipsForTask(t, deps.formatTracked), "task", t.file.stat.mtime),
+			chips: appendFileModifiedChip(chipsForTask(t, deps.formatTracked), "task", taskTouchedMs(t)),
 			open: () => deps.openTask(t),
 			task: t,
 			hoverPath: t.file.path,
@@ -549,7 +565,7 @@ function taskCompletionSortMs(t: IndexedTask, doneTask: Set<string>): number | n
 		const ms = Date.parse(t.completedDate.trim().slice(0, 10) + "T12:00:00");
 		if (!Number.isNaN(ms)) return ms;
 	}
-	return t.file.stat.mtime;
+	return taskTouchedMs(t);
 }
 
 function chipsForTaskCreatedLine(t: IndexedTask, formatTracked: (n: number) => string): ActivityChip[] {
@@ -574,7 +590,7 @@ function atomicNoteExcludedFromActivityFeed(n: AtomicNoteRow): boolean {
 
 function completedTaskExcludedFromActivityFeed(t: IndexedTask, doneTask: Set<string>): boolean {
 	if (!taskIsComplete(t, doneTask)) return true;
-	if (t.file.stat.mtime >= tomorrowMidnightLocalMs()) return true;
+	if (taskTouchedMs(t) >= tomorrowMidnightLocalMs()) return true;
 	const anchor = taskActivityAnchorDayForFeed(t);
 	if (anchor != null && isCalendarDayAfterToday(anchor)) return true;
 	return false;
@@ -752,7 +768,7 @@ export function buildWeeklyReviewActivityRows(
 					sortMs: doneMs,
 					title: t.title,
 					chips: addProjectChip(
-						appendFileModifiedChip(chipsForTask(t, deps.formatTracked), "task", t.file.stat.mtime),
+						appendFileModifiedChip(chipsForTask(t, deps.formatTracked), "task", taskTouchedMs(t)),
 					),
 					open: () => deps.openTask(t),
 					task: t,
@@ -772,7 +788,7 @@ export function buildWeeklyReviewActivityRows(
 					areaDisplayName,
 					areaBarAccent,
 				);
-				const mtime = t.file.stat.mtime;
+				const mtime = taskTouchedMs(t);
 				items.push({
 					id: `task-new:${t.file.path}:${t.line ?? 0}:${t.title.slice(0, 80)}`,
 					kind: "task",
@@ -967,7 +983,7 @@ export function buildAggregatedActivityRows(
 		}
 		for (const t of rollup.tasks) {
 			if (completedTaskExcludedFromActivityFeed(t, deps.doneTask)) continue;
-			const mtime = t.file.stat.mtime;
+			const mtime = taskTouchedMs(t);
 			if (mtime < cutoffMs) continue;
 			items.push({
 				id: `task:${t.file.path}:${t.line ?? 0}:${t.title.slice(0, 80)}`,
@@ -1051,7 +1067,7 @@ export function findMostRecentProjectActivity(
 	}
 	for (const t of rollup.tasks) {
 		if (completedTaskExcludedFromActivityFeed(t, doneTask)) continue;
-		consider(t.file.stat.mtime, t.title);
+		consider(taskTouchedMs(t), t.title);
 	}
 	for (const m of rollup.meetings) {
 		const sortMs = sortMsForMeeting(m);
@@ -1089,7 +1105,7 @@ export function collectProjectActivityTimestamps(
 	}
 	for (const t of rollup.tasks) {
 		if (completedTaskExcludedFromActivityFeed(t, doneTask)) continue;
-		if (t.file.stat.mtime >= cutoffMs) out.push(t.file.stat.mtime);
+		if (taskTouchedMs(t) >= cutoffMs) out.push(taskTouchedMs(t));
 	}
 	for (const m of rollup.meetings) {
 		const sortMs = sortMsForMeeting(m);
