@@ -95,6 +95,11 @@ export class TimerPanel {
 			ev.preventDefault();
 			this.openTarget(current.key);
 		});
+		// The entry's own label (e.g. the task or reminder being worked on), when it adds to the target's name.
+		const label = current.entry.label?.trim();
+		if (label && label !== name.textContent?.trim()) {
+			text.createDiv({cls: "fulcrum-timer-panel__label", text: label, attr: {title: label}});
+		}
 		const stop = top.createEl("button", {cls: "fulcrum-timer-panel__stop", attr: {"aria-label": "Stop timer"}});
 		setIcon(stop, "square");
 		stop.addEventListener("click", () => this.control.stop(current.key));
@@ -173,11 +178,6 @@ export class TimerPanel {
 			main.createDiv({cls: "fulcrum-timer-panel__entry-label", text: e.label || name});
 			main.createDiv({cls: "fulcrum-timer-panel__entry-when", text: whenText(e)});
 			row.createDiv({cls: "fulcrum-timer-panel__entry-dur", text: e.endTime == null ? "running" : short(durationOf(e))});
-			const edit = () => new TimerEntryModal(this.host.app, this.control, key, name, e).open();
-			row.addEventListener("click", edit);
-			row.addEventListener("keydown", (ev) => {
-				if (ev.key === "Enter" || ev.key === " ") {
-					ev.preventDefault();
 			if (e.endTime != null) {
 				const play = row.createEl("button", {
 					cls: "fulcrum-timer-panel__play",
@@ -191,6 +191,11 @@ export class TimerPanel {
 				});
 				play.addEventListener("keydown", (ev) => ev.stopPropagation());
 			}
+			const edit = () => new TimerEntryModal(this.host.app, this.control, key, name, e).open();
+			row.addEventListener("click", edit);
+			row.addEventListener("keydown", (ev) => {
+				if (ev.key === "Enter" || ev.key === " ") {
+					ev.preventDefault();
 					edit();
 				}
 			});
