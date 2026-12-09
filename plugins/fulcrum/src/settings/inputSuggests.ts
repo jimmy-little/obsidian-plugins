@@ -1,4 +1,4 @@
-import {AbstractInputSuggest, getIconIds, setIcon, TFolder, type App} from "obsidian";
+import {AbstractInputSuggest, getIconIds, setIcon, TFile, TFolder, type App} from "obsidian";
 
 const MAX_SUGGESTIONS = 50;
 
@@ -52,6 +52,63 @@ export class IconInputSuggest extends AbstractInputSuggest<string> {
 
 	selectSuggestion(id: string): void {
 		this.inputEl.value = id;
+		this.inputEl.dispatchEvent(new Event("input"));
+		this.close();
+	}
+}
+
+/** The `[[partial` ending at `cursor`, if the cursor sits inside an unclosed wikilink. */
+export function openWikilinkAt(value: string, cursor: number): {start: number; query: string} | null {
+	const before = value.slice(0, cursor);
+	const open = before.lastIndexOf("[[");
+	if (open < 0) return null;
+	const inner = before.slice(open + 2);
+	if (/[\]\n]/.test(inner)) return null;
+	return {start: open, query: inner};
+}
+
+/**
+ * Wikilink autocomplete for a single-line text input: typing `[[` suggests notes, and picking one writes a
+ * link that resolves unambiguously (the shortest path Obsidian would use).
+ */
+export class WikilinkInputSuggest extends AbstractInputSuggest<TFile> {
+	constructor(app: App, private readonly inputEl: HTMLInputElement) {
+		super(app, inputEl);
+	}
+
+	getSuggestions(): TFile[] {
+		const open = openWikilinkAt(this.inputEl.value, this.inputEl.selectionStart ?? this.inputEl.value.length);
+		if (!open) return [];
+		const q = open.query.split("|")[0]!.trim().toLowerCase();
+		return this.app.vault
+			.getMarkdownFiles()
+			.filter((f) => !q || f.path.toLowerCase().includes(q))
+			.sort((a, b) => {
+				const sa = Number(a.basename.toLowerCase().startsWith(q));
+				const sb = Number(b.basename.toLowerCase().startsWith(q));
+				return sb - sa || a.basename.length - b.basename.length || a.path.localeCompare(b.path);
+			})
+			.slice(0, MAX_SUGGESTIONS);
+	}
+
+	renderSuggestion(file: TFile, el: HTMLElement): void {
+		el.createDiv({text: file.basename});
+		const dir = file.parent?.path;
+		if (dir && dir !== "/") el.createDiv({text: dir, cls: "suggestion-note"});
+	}
+
+	selectSuggestion(file: TFile): void {
+		const value = this.inputEl.value;
+		const cursor = this.inputEl.selectionStart ?? value.length;
+		const open = openWikilinkAt(value, cursor);
+		if (!open) return;
+		const linktext = this.app.metadataCache.fileToLinktext(file, "", true);
+		let after = value.slice(cursor);
+		if (after.startsWith("]]")) after = after.slice(2);
+		const link = `[[${linktext}]]`;
+		this.inputEl.value = value.slice(0, open.start) + link + after;
+		const pos = open.start + link.length;
+		this.inputEl.setSelectionRange(pos, pos);
 		this.inputEl.dispatchEvent(new Event("input"));
 		this.close();
 	}

@@ -334,6 +334,7 @@
 				formatTracked: formatTrackedMinutesShort,
 				lastNDaysMs: days * 86400000,
 				openTimeSegment: (seg) => plugin.timer.editTimeSegment(seg),
+				continueTimeSegment: (seg) => plugin.timer.continueTimeSegment(seg),
 			}).slice(0, DASHBOARD_ACTIVITY_MAX_ROWS);
 			healthSummaries = buildProjectHealthSummaries(valid, plugin.settings);
 			statTiles = buildDashboardStatTiles(healthSummaries, aggregatedActivity);

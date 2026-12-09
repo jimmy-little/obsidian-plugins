@@ -37,6 +37,8 @@
 								{plugin}
 								{hoverParentLeaf}
 								hoverPath={row.hoverPath}
+								sourcePath={row.sourcePath}
+								onContinue={row.onContinue}
 								suppressHoverPreview={true}
 								accentColorCss={accentColorCss ?? row.accentColorCss}
 								bodyPreview={row.hoverPath && isActivityFeedPreviewKind(row.kind)

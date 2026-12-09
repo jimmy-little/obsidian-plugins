@@ -11962,5 +11962,43 @@ body.is-mobile .fulcrum-reminder-more-btn {
 	height: 1rem;
 }
 
+/* Continue-timer play button on stopped time-entry rows in activity feeds */
+.fulcrum-activity-row__body {
+	position: relative;
+}
+
+.fulcrum-activity-row__continue {
+	position: absolute;
+	top: 0.55rem;
+	right: 0.25rem;
+	width: 1.6rem;
+	height: 1.6rem;
+	padding: 0;
+	border: none;
+	border-radius: 999px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+	color: var(--text-muted);
+	cursor: pointer;
+	opacity: 0.65;
+}
+
+.fulcrum-activity-row:hover .fulcrum-activity-row__continue,
+.fulcrum-activity-row__continue:focus-visible {
+	opacity: 1;
+}
+
+.fulcrum-activity-row__continue:hover {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.fulcrum-activity-row__continue svg {
+	width: 0.7rem;
+	height: 0.7rem;
+}
+
 
 

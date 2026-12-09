@@ -24,6 +24,7 @@ import {isReminderTimerKey} from "./daybookTimeStore";
 import {TimerControl} from "./timerControl";
 import {StartTimerModal} from "./StartTimerModal";
 import {TimerEntryModal} from "./TimerEntryModal";
+import {continuedLabel} from "./continueLabel";
 import type {TimeSegmentActivity} from "../fulcrum/utils/projectActivity";
 import {syncReminderTimerButtons} from "../daybook/reminderCard";
 import {timerRevision} from "../fulcrum/stores";
@@ -1733,6 +1734,17 @@ export class TimerModule {
 			out.set(seg.projectPath, list);
 		}
 		return out;
+	}
+
+	/** Resume work from a stopped entry: a new entry on the same target, labelled `<label>, Continued`. */
+	continueTimeSegment(seg: Pick<TimeSegmentActivity, "key" | "id">): void {
+		if (!this.control || !this.daybook) return;
+		const entry = this.daybook.entriesFor(seg.key).find((e) => e.id === seg.id);
+		if (!entry) return;
+		this.control.start({
+			key: seg.key,
+			label: continuedLabel(entry.label?.trim() || this.timerTargetName(seg.key, entry)),
+		});
 	}
 
 	/** Open the time entry editor for one entry (from an activity feed row). */

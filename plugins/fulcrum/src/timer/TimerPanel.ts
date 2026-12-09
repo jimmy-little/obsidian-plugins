@@ -7,6 +7,7 @@
  * - recent targets for one-click restarts.
  * Starting is always deliberate: moving between notes never starts or stops anything.
  */
+import {continuedLabel} from "./continueLabel";
 import {MarkdownView, setIcon, TFile} from "obsidian";
 import type {FulcrumHost} from "../fulcrum/pluginBridge";
 import {timerRevision} from "../fulcrum/stores";
@@ -177,6 +178,19 @@ export class TimerPanel {
 			row.addEventListener("keydown", (ev) => {
 				if (ev.key === "Enter" || ev.key === " ") {
 					ev.preventDefault();
+			if (e.endTime != null) {
+				const play = row.createEl("button", {
+					cls: "fulcrum-timer-panel__play",
+					attr: {"aria-label": "Continue this timer", title: "Continue (starts a new entry)"},
+				});
+				setIcon(play, "play");
+				play.addEventListener("click", (ev) => {
+					ev.stopPropagation();
+					this.picked = null;
+					this.control.start({key, label: continuedLabel(e.label || name)});
+				});
+				play.addEventListener("keydown", (ev) => ev.stopPropagation());
+			}
 					edit();
 				}
 			});

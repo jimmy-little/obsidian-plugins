@@ -12,6 +12,8 @@
 	/** When set on task rows, enables the Fulcrum task context menu. */
 	export let task: IndexedTask | undefined = undefined;
 	export let whenClick: () => void;
+	/** Time rows of a stopped entry: shows a play button that continues it. */
+	export let onContinue: (() => void) | undefined = undefined;
 	export let plugin: FulcrumHost;
 	export let hoverParentLeaf: WorkspaceLeaf | undefined = undefined;
 	export let hoverPath: string | undefined = undefined;
@@ -78,6 +80,17 @@
 
 	function onRowClick(ev: MouseEvent): void {
 		const target = ev.target as HTMLElement | null;
+		const link = target?.closest<HTMLElement>(".fulcrum-activity-row__title a.internal-link");
+		if (link) {
+			// Title wikilinks open their note directly (not the row's own target).
+			const href = link.getAttribute("data-href") || link.getAttribute("href");
+			if (href) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				void plugin.app.workspace.openLinkText(href, titleSourcePath, ev.metaKey || ev.ctrlKey);
+			}
+			return;
+		}
 		if (target?.closest(".fulcrum-activity-row__preview a, .fulcrum-activity-row__title a")) return;
 		whenClick();
 	}
@@ -212,6 +225,18 @@
 		</div>
 	{/if}
 	<div class="fulcrum-activity-row__body">
+		{#if onContinue}
+			<button
+				type="button"
+				class="fulcrum-activity-row__continue"
+				aria-label="Continue this timer"
+				title="Continue (starts a new entry)"
+				on:click|stopPropagation={onContinue}
+				on:keydown|stopPropagation
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor" /></svg>
+			</button>
+		{/if}
 		<div
 			class="fulcrum-activity-row__title"
 			class:fulcrum-activity-row__title--wikilinks={titleHasWikilinks}

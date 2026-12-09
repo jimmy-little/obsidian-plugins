@@ -3,6 +3,7 @@
  * panel. Same fields and styling as the note timer widget's editor; no end time means still running.
  */
 import {App, Modal, Notice, Setting} from "obsidian";
+import {WikilinkInputSuggest} from "../settings/inputSuggests";
 import type {TimerControl} from "./timerControl";
 import type {TimeEntry} from "./types";
 
@@ -42,7 +43,13 @@ export class TimerEntryModal extends Modal {
 		let end = e ? (e.endTime != null ? toLocalInput(e.endTime) : "") : toLocalInput(Date.now());
 		let tags = (e?.tags ?? []).join(", ");
 
-		new Setting(contentEl).setName("Label").addText((t) => t.setValue(label).onChange((v) => (label = v)));
+		new Setting(contentEl)
+			.setName("Label")
+			.setDesc("Type [[ to link a note.")
+			.addText((t) => {
+				new WikilinkInputSuggest(this.app, t.inputEl);
+				t.setValue(label).onChange((v) => (label = v));
+			});
 		new Setting(contentEl).setName("Start").addText((t) => {
 			t.inputEl.type = "datetime-local";
 			t.setValue(start).onChange((v) => (start = v));

@@ -37,6 +37,10 @@ export type ActivityRowModel = {
 	/** Task rows: enables Fulcrum task context menu on right-click. */
 	task?: IndexedTask;
 	hoverPath?: string;
+	/** Time rows of a stopped entry: start a new entry that continues it. */
+	onContinue?: () => void;
+	/** Note path that links in the title resolve against, for rows with no hoverPath (time entries). */
+	sourcePath?: string;
 	/** Notes only: when the type (frontmatter) begins with an emoji, show it in the timeline circle. */
 	timelineEmoji?: string;
 	/** For aggregated feeds: project display name (e.g. "Project X"). */
@@ -84,14 +88,17 @@ function timeSegmentRow(
 	seg: TimeSegmentActivity,
 	formatTracked: (n: number) => string,
 	open: (seg: TimeSegmentActivity) => void,
+	continueSeg?: (seg: TimeSegmentActivity) => void,
 ): ActivityRowModel {
 	return {
 		id: `time:${seg.key}:${seg.id}`,
 		kind: "time",
 		sortMs: timeSegmentSortMs(seg),
 		title: seg.title,
+		sourcePath: seg.key.endsWith(".md") ? seg.key : undefined,
 		chips: chipsForTimeSegment(seg, formatTracked),
 		open: () => open(seg),
+		onContinue: continueSeg && seg.endMs != null ? () => continueSeg(seg) : undefined,
 	};
 }
 
@@ -207,13 +214,6 @@ function chipsForMeeting(m: IndexedMeeting, formatTracked: (n: number) => string
 }
 
 /** File last-modified (vault), shown in activity feeds so sort order matches visible metadata. */
-function chipFileModifiedMeta(fileMtimeMs: number): ActivityChip {
-	return {
-		kind: "fileTouch",
-		label: formatShortMonthDayFromMs(fileMtimeMs),
-	};
-}
-
 /**
  * When a task was last really touched: its own `dateModified`, else its scheduled/due day (if not in the
  * future), else its created time. File mtime is deliberately not used: renaming a note rewrites links in
@@ -227,6 +227,13 @@ export function taskTouchedMs(t: IndexedTask, nowMs: number = Date.now()): numbe
 		if (!Number.isNaN(ms) && ms <= nowMs) return ms;
 	}
 	return t.createdAtMs || t.file.stat.mtime;
+}
+
+function chipFileModifiedMeta(fileMtimeMs: number): ActivityChip {
+	return {
+		kind: "fileTouch",
+		label: formatShortMonthDayFromMs(fileMtimeMs),
+	};
 }
 
 function appendFileModifiedChip(
@@ -436,6 +443,7 @@ export function buildActivityRowModels(
 		/** Tracked time entries counted toward this project. */
 		timeSegments?: TimeSegmentActivity[];
 		openTimeSegment?: (seg: TimeSegmentActivity) => void;
+		continueTimeSegment?: (seg: TimeSegmentActivity) => void;
 	},
 ): ActivityRowModel[] {
 	const items: ActivityRowModel[] = [];
@@ -495,7 +503,7 @@ export function buildActivityRowModels(
 		});
 	}
 	for (const seg of deps.timeSegments ?? []) {
-		items.push(timeSegmentRow(seg, deps.formatTracked, deps.openTimeSegment ?? (() => undefined)));
+		items.push(timeSegmentRow(seg, deps.formatTracked, deps.openTimeSegment ?? (() => undefined), deps.continueTimeSegment));
 	}
 	items.sort((a, b) => b.sortMs - a.sortMs);
 	return items;
@@ -944,6 +952,7 @@ export function buildAggregatedActivityRows(
 		formatTracked: (n: number) => string;
 		lastNDaysMs: number;
 		openTimeSegment?: (seg: TimeSegmentActivity) => void;
+		continueTimeSegment?: (seg: TimeSegmentActivity) => void;
 	},
 ): ActivityRowModel[] {
 	const items: ActivityRowModel[] = [];
@@ -1033,7 +1042,7 @@ export function buildAggregatedActivityRows(
 		}
 		for (const seg of timeSegments ?? []) {
 			if (timeSegmentSortMs(seg) < cutoffMs) continue;
-			const row = timeSegmentRow(seg, deps.formatTracked, deps.openTimeSegment ?? (() => undefined));
+			const row = timeSegmentRow(seg, deps.formatTracked, deps.openTimeSegment ?? (() => undefined), deps.continueTimeSegment);
 			items.push({...row, chips: addProjectChip(row.chips), projectName, accentColorCss});
 		}
 	}

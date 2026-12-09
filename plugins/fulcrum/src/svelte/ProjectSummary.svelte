@@ -340,6 +340,7 @@
 					plugin.openEditLogEntryModal(projectPath, entry, () => loadLogActivity()),
 				timeSegments: projectTimeSegments,
 				openTimeSegment: (seg) => plugin.timer.editTimeSegment(seg),
+				continueTimeSegment: (seg) => plugin.timer.continueTimeSegment(seg),
 			})
 		: [];
 
