@@ -10866,6 +10866,46 @@ button.fulcrum-today__feed-body:focus-visible {
 	color: var(--fulcrum-dash-text);
 }
 
+/*
+ * Light mode: the dark palette above is only for dark themes. Here the surface/text tokens come straight from
+ * the user's Obsidian theme (nothing to maintain) and Obsidian's own tokens are no longer repainted, so every
+ * Fulcrum view reads as a normal light pane. Only the synthwave accents are kept — darkened enough to read as
+ * text on a light background — along with the glows (softer, since they sit on light).
+ */
+body.theme-light .fulcrum-dashboard {
+	--fulcrum-dash-bg: var(--background-primary);
+	--fulcrum-dash-bg-alt: var(--background-secondary);
+	--fulcrum-dash-surface: var(--background-secondary);
+	--fulcrum-dash-surface-raised: var(--background-secondary-alt);
+	--fulcrum-dash-border: var(--background-modifier-border);
+	--fulcrum-dash-text: var(--text-normal);
+	--fulcrum-dash-text-muted: var(--text-muted);
+	--fulcrum-dash-text-faint: var(--text-faint);
+	--fulcrum-dash-pink: #e0187f;
+	--fulcrum-dash-cyan: #0aa5ad;
+	--fulcrum-dash-purple: #7d3cdb;
+	--fulcrum-dash-gold: #c98a00;
+	--fulcrum-dash-orange: #e0561f;
+
+	/* Stop repainting Obsidian's tokens: take whatever the theme set above this scope. */
+	--background-primary: inherit;
+	--background-secondary: inherit;
+	--background-secondary-alt: inherit;
+	--background-modifier-border: inherit;
+	--background-modifier-border-hover: inherit;
+	--background-modifier-hover: inherit;
+	--text-normal: inherit;
+	--text-muted: inherit;
+	--text-faint: inherit;
+
+	background: radial-gradient(ellipse 120% 60% at 50% -10%, var(--background-secondary), var(--background-primary) 70%);
+	color: var(--text-normal);
+}
+
+body.theme-light .fulcrum-dashboard h1 {
+	text-shadow: 0 0 12px color-mix(in srgb, var(--fulcrum-dash-pink) 30%, transparent);
+}
+
 .fulcrum-dashboard .fulcrum-standalone-with-filter__main {
 	padding: 1rem 1.15rem 0.5rem;
 }
@@ -11904,3 +11944,6 @@ body.is-mobile .fulcrum-reminder-more-btn {
 	width: 0.95em;
 	height: 0.95em;
 }
+
+
+
