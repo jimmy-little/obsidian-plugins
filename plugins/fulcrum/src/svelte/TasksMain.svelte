@@ -8,6 +8,8 @@
 	import type {FulcrumHost} from "../fulcrum/pluginBridge";
 	import type {TasksViewGroupBy, TasksViewColumnId} from "../fulcrum/settingsDefaults";
 	import {indexRevision, settingsRevision} from "../fulcrum/stores";
+	import {taskFromViewItemKey} from "../fulcrum/tasks/tasksViewModel";
+	import {tasksViewSelectedKey} from "../fulcrum/tasks/tasksViewStore";
 	import {TasksForecastSettingsModal} from "../fulcrum/modals";
 	import {fetchForecastCalendarRows} from "../fulcrum/tasks/forecastCalendar";
 	import type {ForecastCalendarRow} from "../fulcrum/tasks/tasksViewModel";
@@ -132,6 +134,9 @@
 			? `--fulcrum-tasks-inspector-w: ${inspectorWidthPx}px`
 			: `--fulcrum-tasks-inspector-w: minmax(${INSPECTOR_MIN}px, 32%)`;
 
+	/** The right-hand properties panel only takes space while a task is selected. */
+	$: inspectorOpen = (void $indexRevision, !!taskFromViewItemKey(plugin.vaultIndex.getSnapshot().tasks, $tasksViewSelectedKey));
+
 	$: sRev = $settingsRevision;
 	$: groupBy = (void sRev, plugin.settings.tasksViewGroupBy);
 	$: columns = (void sRev, plugin.settings.tasksViewColumns as TasksViewColumnId[]);
@@ -235,7 +240,7 @@
 		/>
 	</header>
 
-	<div class="fulcrum-tasks-main__body" style={inspectorStyle}>
+	<div class="fulcrum-tasks-main__body" class:fulcrum-tasks-main__body--no-inspector={!inspectorOpen} style={inspectorStyle}>
 		<div class="fulcrum-tasks-main__center">
 			<div class="fulcrum-tasks-main__center-top">
 				<WorldClocks {plugin} />
@@ -257,6 +262,7 @@
 			/>
 		</div>
 
+		{#if inspectorOpen}
 		<button
 			type="button"
 			class="fulcrum-tasks-main__split"
@@ -269,5 +275,6 @@
 		<div class="fulcrum-tasks-main__inspector">
 			<TaskInspectorPanel {plugin} />
 		</div>
+		{/if}
 	</div>
 </div>

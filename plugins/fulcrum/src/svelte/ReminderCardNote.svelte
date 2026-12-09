@@ -6,7 +6,8 @@
 	import type {DaybookReminder} from "../daybook/reminders";
 	import {markReminderCompleted} from "../daybook/reminderOverlay";
 	import {linkLabel, reminderDueText} from "../daybook/reminderCard";
-	import {entryIsForReminder, toggleReminderTimer} from "../daybook/reminderTimer";
+	import {showFulcrumReminderContextMenu} from "../fulcrum/reminderContextMenu";
+	import {entryIsForReminder} from "../daybook/reminderTimer";
 	import {taskStatusRingCss} from "../fulcrum/utils/taskAgendaDisplay";
 	import {resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
 	import {timerRevision} from "../fulcrum/stores";
@@ -92,15 +93,8 @@
 		}
 	}
 
-	async function toggleTimer(ev: Event): Promise<void> {
-		ev.preventDefault();
-		ev.stopPropagation();
-		if (!project) return;
-		try {
-			await toggleReminderTimer(plugin, {name: project.name, filePath: project.file.path}, reminder.title);
-		} catch (e) {
-			new Notice(e instanceof Error ? e.message : "Could not start the timer.");
-		}
+	function onContextMenu(ev: MouseEvent): void {
+		showFulcrumReminderContextMenu(ev, {host: plugin, reminder, bridge, project, onChanged});
 	}
 </script>
 
@@ -109,6 +103,7 @@
 	aria-label={`Reminder: ${reminder.title}`}
 	class={rowClass}
 	data-source="reminder"
+	on:contextmenu={onContextMenu}
 	style={`--fulcrum-task-border: ${accent};`}
 >
 	<div class="fulcrum-task-card__main-row">
@@ -190,24 +185,6 @@
 							href={reminder.url}
 							on:click|stopPropagation>{linkLabel(reminder.url)}</a
 						>
-					{/if}
-					{#if project}
-						<span
-							role="button"
-							tabindex="0"
-							class="fulcrum-task-card__meta-chip fulcrum-task-card__start-timer"
-							class:fulcrum-task-card__start-timer--active={timerActive}
-							title={timerActive ? "Stop timer" : "Start timer"}
-							aria-label={timerActive ? "Stop timer" : "Start timer"}
-							on:click={toggleTimer}
-							on:keydown={(e) => onKey(e, toggleTimer)}
-						>
-							<span
-								class="fulcrum-task-card__start-timer-icon"
-								use:bindIcon={timerActive ? "square" : "play"}
-								aria-hidden="true"
-							></span>
-						</span>
 					{/if}
 				</div>
 			</div>

@@ -279,6 +279,7 @@
 									reminder={row.reminder}
 									{columns}
 									{projectNameForList}
+									project={reminderProjects.get(row.reminder.list_uuid) ?? null}
 									bridge={reminderBridge}
 									onChanged={onRemindersChanged}
 								/>

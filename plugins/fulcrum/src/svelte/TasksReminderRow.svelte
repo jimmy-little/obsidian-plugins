@@ -9,7 +9,10 @@
 	import {taskStatusRingCss} from "../fulcrum/utils/taskAgendaDisplay";
 	import {gridTemplateForColumns} from "../fulcrum/tasks/tasksViewModel";
 	import {FULCRUM_REMINDER_MIME} from "../fulcrum/tasks/reminderDrop";
-	import {setCalendarTaskDragActive} from "../fulcrum/stores";
+	import {setCalendarTaskDragActive, timerRevision} from "../fulcrum/stores";
+	import type {IndexedProject} from "../fulcrum/types";
+	import {showFulcrumReminderContextMenu} from "../fulcrum/reminderContextMenu";
+	import {entryIsForReminder} from "../daybook/reminderTimer";
 
 	export let plugin: FulcrumHost;
 	export let reminder: DaybookReminder;
@@ -17,6 +20,8 @@
 	/** List name -> project name, for the project column. */
 	export let projectNameForList: (listUuid: string, listName: string) => string = (_u, n) => n;
 	export let bridge: RemindersBridge | null = null;
+	/** The project the reminder's list is linked to; its note carries the tracked time. Null: no timer. */
+	export let project: IndexedProject | null = null;
 	export let onChanged: () => void | Promise<void> = () => {};
 
 	let busy = false;
@@ -57,6 +62,10 @@
 		}
 	}
 
+	function onContextMenu(ev: MouseEvent): void {
+		showFulcrumReminderContextMenu(ev, {host: plugin, reminder, bridge, project, onChanged});
+	}
+
 	function onDragStart(ev: DragEvent): void {
 		ev.dataTransfer?.setData(FULCRUM_REMINDER_MIME, reminder.uuid);
 		ev.dataTransfer!.effectAllowed = "move";
@@ -68,6 +77,9 @@
 	}
 
 	$: rowGridStyle = `grid-template-columns: ${gridTemplateForColumns(columns)}`;
+	$: void $timerRevision;
+	$: activeEntry = project ? plugin.timer.findActiveEntryForFile(project.file.path) : null;
+	$: timerActive = entryIsForReminder(activeEntry, reminder.title);
 	$: due = reminderDueText(reminder);
 	$: ring = taskStatusRingCss({dueDate: reminder.due_date ?? undefined, priority: reminder.priority ?? undefined}, false);
 </script>
@@ -81,6 +93,7 @@
 	on:dragstart={onDragStart}
 	on:dragend={onDragEnd}
 	on:dblclick={openInReminders}
+	on:contextmenu={onContextMenu}
 	on:keydown={(e) => {
 		if (e.key === "Enter") window.open(reminder.reminders_url);
 	}}

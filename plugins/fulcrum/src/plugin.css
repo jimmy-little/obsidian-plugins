@@ -8971,6 +8971,11 @@ button.fulcrum-time-insight__value:hover {
 	min-height: 0;
 }
 
+/* No task selected: the properties panel (and its resize handle) collapses and the list takes the width. */
+.fulcrum-tasks-main__body--no-inspector {
+	grid-template-columns: minmax(0, 1fr);
+}
+
 .fulcrum-tasks-main__center {
 	min-width: 0;
 	min-height: 0;
