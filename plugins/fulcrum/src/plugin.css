@@ -11945,5 +11945,22 @@ body.is-mobile .fulcrum-reminder-more-btn {
 	height: 0.95em;
 }
 
+/* Icon autocomplete rows in settings */
+.fulcrum-icon-suggest {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.fulcrum-icon-suggest__glyph {
+	display: inline-flex;
+	color: var(--text-muted);
+}
+
+.fulcrum-icon-suggest__glyph svg {
+	width: 1rem;
+	height: 1rem;
+}
+
 
 

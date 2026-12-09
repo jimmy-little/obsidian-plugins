@@ -1,5 +1,6 @@
 import {Setting} from "obsidian";
 import type {FulcrumSettings} from "../../fulcrum/settingsDefaults";
+import {FolderInputSuggest, IconInputSuggest} from "../inputSuggests";
 import type {SettingsContext} from "../settingsContext";
 import {heading, settingsLead, textAreaSetting, textSetting, toggleSetting} from "../settingsHelpers";
 
@@ -66,6 +67,8 @@ export function renderIndexingTab(ctx: SettingsContext): void {
 				}),
 		);
 
+	renderFolderPillSettings(ctx);
+
 	toggleSetting(
 		ctx,
 		"inferProjectsInAreasFolder",
@@ -117,6 +120,71 @@ export function renderIndexingTab(ctx: SettingsContext): void {
 				plugin.settings.atomicNoteEntryField = v;
 				await plugin.saveSettings();
 				plugin.vaultIndex.scheduleRebuild();
+			}),
+		);
+}
+
+/** Toggle + folder -> icon rule list for inline folder pills. */
+function renderFolderPillSettings(ctx: SettingsContext): void {
+	const {containerEl, plugin, refresh} = ctx;
+	const save = async (rules: FulcrumSettings["folderPillRules"]) => {
+		plugin.settings.folderPillRules = rules;
+		await plugin.saveSettings();
+	};
+
+	new Setting(containerEl)
+		.setName("Folder link pills")
+		.setDesc(
+			"Render wikilinks as a pill with a leading icon chosen by the linked note's folder, in any Fulcrum-rendered page (e.g. Systems get a window icon, Locations a building). People, project and product pills keep their own look.",
+		)
+		.addToggle((t) =>
+			t.setValue(plugin.settings.folderPillsEnabled).onChange(async (v) => {
+				plugin.settings.folderPillsEnabled = v;
+				await plugin.saveSettings();
+				refresh();
+			}),
+		);
+	if (!plugin.settings.folderPillsEnabled) return;
+
+	const rules = plugin.settings.folderPillRules;
+	rules.forEach((rule, i) => {
+		const row = new Setting(containerEl).setName(`Rule ${i + 1}`);
+		row.addText((t) => {
+			new FolderInputSuggest(plugin.app, t.inputEl);
+			t.setPlaceholder("Folder, e.g. 30 Systems")
+				.setValue(rule.folder)
+				.onChange((v) => {
+					void save(plugin.settings.folderPillRules.map((r, j) => (j === i ? {...r, folder: v} : r)));
+				});
+		});
+		row.addText((t) => {
+			new IconInputSuggest(plugin.app, t.inputEl);
+			t.setPlaceholder("Icon, e.g. app-window")
+				.setValue(rule.icon)
+				.onChange((v) => {
+					void save(plugin.settings.folderPillRules.map((r, j) => (j === i ? {...r, icon: v} : r)));
+				});
+		});
+		row.addExtraButton((b) =>
+			b
+				.setIcon("trash")
+				.setTooltip("Remove rule")
+				.onClick(async () => {
+					await save(plugin.settings.folderPillRules.filter((_, j) => j !== i));
+					refresh();
+				}),
+		);
+	});
+
+	new Setting(containerEl)
+		.setName("Add folder rule")
+		.setDesc(
+			"Icon is any Lucide / Obsidian icon id (app-window, building-2, map-pin, server, …) or an emoji. The longest matching folder wins.",
+		)
+		.addButton((b) =>
+			b.setButtonText("Add rule").onClick(async () => {
+				await save([...plugin.settings.folderPillRules, {folder: "", icon: "link"}]);
+				refresh();
 			}),
 		);
 }

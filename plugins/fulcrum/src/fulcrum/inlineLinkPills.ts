@@ -1,5 +1,5 @@
-import {MarkdownView, normalizePath, setIcon, type App, type Plugin, TFile} from "obsidian";
-import type {FulcrumSettings} from "./settingsDefaults";
+import {getIconIds, MarkdownView, normalizePath, setIcon, type App, type Plugin, TFile} from "obsidian";
+import type {FolderPillRule, FulcrumSettings} from "./settingsDefaults";
 import {resolveProjectsRoot} from "./settingsDefaults";
 import type {IndexedProject} from "./types";
 import type {VaultIndex} from "./VaultIndex";
@@ -15,26 +15,31 @@ import {resolveBannerImageSrc, resolveProjectAccentCss} from "./utils/projectVis
 const PERSON_PILL_ATTR = "data-fulcrum-person-pill";
 const PROJECT_PILL_ATTR = "data-fulcrum-project-pill";
 const PRODUCT_PILL_ATTR = "data-fulcrum-product-pill";
+const FOLDER_PILL_ATTR = "data-fulcrum-folder-pill";
 const COVER_FM_KEY = "cover";
 
-type PillKind = "person" | "project" | "product";
+type PillKind = "person" | "project" | "product" | "folder";
 
 const PILL_CLASS: Record<PillKind, string> = {
 	person: "fulcrum-person-inline-pill",
 	project: "fulcrum-project-inline-pill",
 	product: "fulcrum-product-inline-pill",
+	// Shares the product pill styling; the extra class below marks it as a folder pill.
+	folder: "fulcrum-product-inline-pill fulcrum-folder-inline-pill",
 };
 
 const PILL_ATTR: Record<PillKind, string> = {
 	person: PERSON_PILL_ATTR,
 	project: PROJECT_PILL_ATTR,
 	product: PRODUCT_PILL_ATTR,
+	folder: FOLDER_PILL_ATTR,
 };
 
 const FALLBACK_ICON: Record<PillKind, string> = {
 	person: "user",
 	project: "folder",
 	product: "app-window",
+	folder: "link",
 };
 
 const SKIP_LINK_HOST_SELECTOR =
@@ -239,6 +244,33 @@ function resolvePersonLink(
 	return null;
 }
 
+let iconIdCache: Set<string> | null = null;
+
+/** Lucide / Obsidian icon id when it exists; otherwise the value is drawn as text (emoji etc.). */
+function renderPillGlyph(el: HTMLElement, icon: string, fallback: string): void {
+	iconIdCache ??= new Set(getIconIds());
+	const id = icon.trim().replace(/^lucide-/, "");
+	if (iconIdCache.has(id)) setIcon(el, id);
+	else if (iconIdCache.has(`lucide-${id}`)) setIcon(el, `lucide-${id}`);
+	else if (/^[a-z0-9-]+$/i.test(id)) setIcon(el, fallback);
+	else el.textContent = icon.trim();
+}
+
+/** Longest-prefix folder rule for a file, or undefined. */
+export function folderPillRuleFor(path: string, rules: readonly FolderPillRule[]): FolderPillRule | undefined {
+	let best: FolderPillRule | undefined;
+	let bestLen = -1;
+	for (const r of rules) {
+		const folder = normalizePath(r.folder.trim());
+		if (!folder || !r.icon.trim()) continue;
+		if (isUnderFolder(path, folder) && folder.length > bestLen) {
+			best = r;
+			bestLen = folder.length;
+		}
+	}
+	return best;
+}
+
 function buildInlinePill(
 	node: HTMLElement,
 	kind: PillKind,
@@ -248,12 +280,14 @@ function buildInlinePill(
 	dest: TFile,
 	sourcePath: string,
 	accentCss?: string,
+	icon?: string,
 ): void {
-	const classBase = PILL_CLASS[kind];
+	const classes = PILL_CLASS[kind].split(" ");
+	const classBase = classes[0]!;
 	node.setAttribute(PILL_ATTR[kind], "1");
-	node.classList.add(classBase);
+	node.classList.add(...classes);
 	applyPillLinkTarget(app, node, dest, sourcePath);
-	if (accentCss && (kind === "project" || kind === "product")) {
+	if (accentCss && (kind === "project" || kind === "product" || kind === "folder")) {
 		applyPillAccentTint(node, accentCss);
 	}
 	node.replaceChildren();
@@ -267,7 +301,7 @@ function buildInlinePill(
 		img.alt = "";
 		av.append(img);
 	} else {
-		setIcon(av, FALLBACK_ICON[kind]);
+		renderPillGlyph(av, icon || FALLBACK_ICON[kind], FALLBACK_ICON[kind]);
 	}
 
 	const nameEl = document.createElement("span");
@@ -281,7 +315,8 @@ function isPillNode(node: HTMLElement): boolean {
 	return (
 		node.hasAttribute(PERSON_PILL_ATTR) ||
 		node.hasAttribute(PROJECT_PILL_ATTR) ||
-		node.hasAttribute(PRODUCT_PILL_ATTR)
+		node.hasAttribute(PRODUCT_PILL_ATTR) ||
+		node.hasAttribute(FOLDER_PILL_ATTR)
 	);
 }
 
@@ -395,6 +430,25 @@ export function transformInlineLinkPillsInRoot(
 					dest,
 					sourcePath,
 					resolveNoteColorCss(app, dest, colorField),
+				);
+				continue;
+			}
+
+			// Generic folder rules (Systems -> window, Locations -> building, ...): leading glyph, never a cover.
+			const rule = settings.folderPillsEnabled
+				? folderPillRuleFor(dest.path, settings.folderPillRules)
+				: undefined;
+			if (rule) {
+				buildInlinePill(
+					node,
+					"folder",
+					displayNameFromFile(app, dest),
+					null,
+					app,
+					dest,
+					sourcePath,
+					resolveNoteColorCss(app, dest, colorField),
+					rule.icon,
 				);
 				continue;
 			}

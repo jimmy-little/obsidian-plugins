@@ -51,6 +51,13 @@ export type TasksViewColumnId =
 	| "status"
 	| "priority";
 
+/** One folder -> icon mapping for inline folder pills. */
+export interface FolderPillRule {
+	folder: string;
+	/** Lucide / Obsidian icon id (e.g. `app-window`, `building-2`), or an emoji / short text. */
+	icon: string;
+}
+
 export interface FulcrumSettings {
 	/** Legacy combined root; used when optional folders below are empty. */
 	areasProjectsFolder: string;
@@ -293,6 +300,10 @@ export interface FulcrumSettings {
 	orbitFirstDayOfWeek: number;
 	/** Products directory: notes under this path become product inline pills when linked. */
 	productsFolder: string;
+	/** Render wikilinks to notes under the folders in `folderPillRules` as pills with a leading icon. */
+	folderPillsEnabled: boolean;
+	/** Folder -> icon rules (Lucide / Obsidian icon id, or an emoji) for the folder pills. Longest folder wins. */
+	folderPillRules: FolderPillRule[];
 	/** Frontmatter field on people notes for avatar image (when people directory is set). */
 	peopleAvatarField: string;
 
@@ -544,6 +555,8 @@ export const DEFAULT_SETTINGS: FulcrumSettings = {
 	orbitActivityPreviewMaxLines: 10,
 	orbitFirstDayOfWeek: 0,
 	productsFolder: "",
+	folderPillsEnabled: false,
+	folderPillRules: [],
 	peopleAvatarField: "avatar",
 
 	hoverPreviewDelayMs: 1500,
