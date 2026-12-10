@@ -297,6 +297,70 @@ final class EventKitBridge: @unchecked Sendable {
 		}
 	}
 
+	/// New calendar event. Body: calendarId (required), title, and either start/end as ISO instants with an
+	/// offset, or allDay true with start/end as local days (YYYY-MM-DD, end inclusive). Optional location,
+	/// notes, url. Used by Daybook's assistant; the caller asks the user first.
+	func createEvent(body: [String: Any]) async throws -> BridgeEvent {
+		try await onQueue {
+			guard let calId = body["calendarId"] as? String,
+			      let cal = self.store.calendar(withIdentifier: calId),
+			      cal.allowsContentModifications
+			else { throw EventKitNotFoundError(message: "Calendar not found or read-only") }
+			let allDay = (body["allDay"] as? Bool) ?? false
+			let startStr = (body["start"] as? String) ?? ""
+			let endStr = (body["end"] as? String) ?? startStr
+			let start: Date
+			var end: Date
+			if allDay {
+				guard let s = Self.localDay(startStr), let e = Self.localDay(endStr) else {
+					throw EventKitNotFoundError(message: "allDay events need start/end as YYYY-MM-DD")
+				}
+				start = s
+				end = Calendar.current.date(byAdding: .day, value: 1, to: e) ?? e
+			} else {
+				guard let s = Self.instant(startStr) else {
+					throw EventKitNotFoundError(message: "start must be an ISO date-time with offset")
+				}
+				start = s
+				end = Self.instant(endStr) ?? s.addingTimeInterval(3600)
+			}
+			if end <= start { end = start.addingTimeInterval(allDay ? 86400 : 3600) }
+			let ev = EKEvent(eventStore: self.store)
+			ev.calendar = cal
+			ev.title = (body["title"] as? String) ?? "Event"
+			ev.startDate = start
+			ev.endDate = end
+			ev.isAllDay = allDay
+			if let loc = body["location"] as? String, !loc.isEmpty { ev.location = loc }
+			if let notes = body["notes"] as? String, !notes.isEmpty { ev.notes = notes }
+			if let u = body["url"] as? String, let url = URL(string: u) { ev.url = url }
+			try self.store.save(ev, span: .thisEvent, commit: true)
+			return BridgeEvent(
+				id: ev.eventIdentifier ?? UUID().uuidString,
+				calendarId: cal.calendarIdentifier,
+				title: ev.title,
+				startIso: self.isoInstant.string(from: ev.startDate),
+				endIso: ev.endDate.map { self.isoInstant.string(from: $0) },
+				allDay: ev.isAllDay,
+				location: ev.location,
+			)
+		}
+	}
+
+	private static func localDay(_ s: String) -> Date? {
+		let parts = s.prefix(10).split(separator: "-").compactMap { Int($0) }
+		guard parts.count == 3 else { return nil }
+		return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+	}
+
+	private static func instant(_ s: String) -> Date? {
+		let f = ISO8601DateFormatter()
+		f.formatOptions = [.withInternetDateTime]
+		if let d = f.date(from: s) { return d }
+		f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+		return f.date(from: s)
+	}
+
 	func calendars() async throws -> [BridgeCalendar] {
 		try await onQueue {
 			self.store.calendars(for: .event).map { cal in

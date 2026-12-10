@@ -112,6 +112,11 @@ struct HTTPHandlers {
 			return jsonResponse(["calendars": try await bridge.calendars()])
 		}
 
+		if path == "/events" && method == "POST" {
+			let body = try await readJsonBody(request)
+			return jsonResponse(["event": try await bridge.createEvent(body: body)])
+		}
+
 		if path == "/events" && method == "GET" {
 			let fromStr = request.query["from"] ?? ""
 			let toStr = request.query["to"] ?? ""
