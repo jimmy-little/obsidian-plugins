@@ -9,7 +9,7 @@
 	import type {TasksViewGroupBy, TasksViewColumnId} from "../fulcrum/settingsDefaults";
 	import {indexRevision, settingsRevision} from "../fulcrum/stores";
 	import {taskFromViewItemKey} from "../fulcrum/tasks/tasksViewModel";
-	import {tasksViewSelectedKey} from "../fulcrum/tasks/tasksViewStore";
+	import {tasksViewSelectedKey, tasksViewSearch, tasksViewRemindersRefresh} from "../fulcrum/tasks/tasksViewStore";
 	import {TasksForecastSettingsModal} from "../fulcrum/modals";
 	import {fetchForecastCalendarRows} from "../fulcrum/tasks/forecastCalendar";
 	import type {ForecastCalendarRow} from "../fulcrum/tasks/tasksViewModel";
@@ -17,6 +17,7 @@
 	import {addDaysIso, todayLocalISODate} from "../fulcrum/utils/dates";
 	import TasksCenterList from "./TasksCenterList.svelte";
 	import TaskInspectorPanel from "./TaskInspectorPanel.svelte";
+	import ReminderInspectorPanel from "./ReminderInspectorPanel.svelte";
 	import TasksWeekStrip from "./TasksWeekStrip.svelte";
 	import FulcrumLeafToolbar from "./FulcrumLeafToolbar.svelte";
 	import WorldClocks from "./WorldClocks.svelte";
@@ -81,6 +82,7 @@
 	let remindersLoadId = 0;
 	let remindersError = "";
 	let remindersTimer: number | undefined;
+	let unsubRefresh: (() => void) | undefined;
 
 	async function loadReminders(): Promise<void> {
 		const id = ++remindersLoadId;
@@ -114,10 +116,14 @@
 				.catch(() => undefined);
 		}
 		void loadReminders();
+		unsubRefresh = tasksViewRemindersRefresh.subscribe((n) => {
+			if (n > 0) void loadReminders();
+		});
 		remindersTimer = window.setInterval(() => void loadReminders(), 60_000);
 	});
 	onDestroy(() => {
 		if (remindersTimer !== undefined) window.clearInterval(remindersTimer);
+		unsubRefresh?.();
 	});
 
 	onMount(() => {
@@ -135,7 +141,12 @@
 			: `--fulcrum-tasks-inspector-w: minmax(${INSPECTOR_MIN}px, 32%)`;
 
 	/** The right-hand properties panel only takes space while a task is selected. */
-	$: inspectorOpen = (void $indexRevision, !!taskFromViewItemKey(plugin.vaultIndex.getSnapshot().tasks, $tasksViewSelectedKey));
+	$: selectedReminder = $tasksViewSelectedKey?.startsWith("reminder:")
+		? reminders.find((r) => r.uuid === $tasksViewSelectedKey!.slice("reminder:".length)) ?? null
+		: null;
+	$: inspectorOpen =
+		!!selectedReminder ||
+		(void $indexRevision, !!taskFromViewItemKey(plugin.vaultIndex.getSnapshot().tasks, $tasksViewSelectedKey));
 
 	$: sRev = $settingsRevision;
 	$: groupBy = (void sRev, plugin.settings.tasksViewGroupBy);
@@ -233,6 +244,13 @@
 				<option value="tag">Tag</option>
 			</select>
 		</label>
+		<input
+			type="search"
+			class="fulcrum-tasks-main__search"
+			placeholder="Filter by title…"
+			aria-label="Filter tasks by title"
+			bind:value={$tasksViewSearch}
+		/>
 		<FulcrumLeafToolbar
 			{plugin}
 			showHorizonSettings
@@ -244,7 +262,7 @@
 		<div class="fulcrum-tasks-main__center">
 			<div class="fulcrum-tasks-main__center-top">
 				<WorldClocks {plugin} />
-				<TasksWeekStrip {plugin} />
+				<TasksWeekStrip {plugin} {reminders} {reminderBridge} onRemindersChanged={loadReminders} />
 			</div>
 			{#if remindersError}
 				<p class="fulcrum-muted">Reminders unavailable: {remindersError}</p>
@@ -273,7 +291,11 @@
 		></button>
 
 		<div class="fulcrum-tasks-main__inspector">
-			<TaskInspectorPanel {plugin} />
+			{#if selectedReminder}
+				<ReminderInspectorPanel {plugin} reminder={selectedReminder} bridge={reminderBridge} onChanged={loadReminders} />
+			{:else}
+				<TaskInspectorPanel {plugin} />
+			{/if}
 		</div>
 		{/if}
 	</div>

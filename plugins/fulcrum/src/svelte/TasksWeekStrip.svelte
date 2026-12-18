@@ -11,10 +11,18 @@
 		UNSCHEDULED_STRIP_KEY,
 	} from "../fulcrum/tasks/tasksViewModel";
 	import {collectHorizonTasks} from "../fulcrum/tasks/horizonTasks";
-	import {tasksViewFocusedIso} from "../fulcrum/tasks/tasksViewStore";
+	import {tasksViewFocusedIso, tasksViewSearch} from "../fulcrum/tasks/tasksViewStore";
 	import {handleTasksViewDateDrop, tasksViewDragOver} from "../fulcrum/tasks/tasksViewDnD";
+	import {matchesTasksSearch} from "../fulcrum/tasks/tasksSearch";
+	import {FULCRUM_REMINDER_MIME} from "../fulcrum/tasks/reminderDrop";
+	import {rescheduleReminderToDay} from "../fulcrum/tasks/rescheduleReminder";
+	import type {DaybookReminder} from "../daybook/reminders";
+	import type {RemindersBridge} from "../conduit/remindersBridge";
 
 	export let plugin: FulcrumHost;
+	export let reminders: DaybookReminder[] = [];
+	export let reminderBridge: RemindersBridge | null = null;
+	export let onRemindersChanged: () => void | Promise<void> = () => {};
 
 	let snapshot = plugin.vaultIndex.getSnapshot();
 	let dropTargetKey: string | null = null;
@@ -43,7 +51,12 @@
 		doneTask,
 		selectedProjectPaths,
 	);
-	$: blocks = buildWeekStripBlocks(filteredTasks);
+	$: search = $tasksViewSearch;
+	$: blocks = buildWeekStripBlocks(
+		filteredTasks.filter((t) => matchesTasksSearch(t.title, search)),
+		undefined,
+		reminders.filter((r) => matchesTasksSearch(r.title, search)),
+	);
 	$: focusedIso = $tasksViewFocusedIso;
 
 	function onBlockClick(block: (typeof blocks)[0]): void {
@@ -55,6 +68,10 @@
 
 	function onDragOver(ev: DragEvent, key: string): void {
 		tasksViewDragOver(ev);
+		if (ev.dataTransfer?.types.includes(FULCRUM_REMINDER_MIME)) {
+			ev.preventDefault();
+			ev.dataTransfer.dropEffect = "move";
+		}
 		if (ev.defaultPrevented) dropTargetKey = key;
 	}
 
@@ -67,6 +84,12 @@
 		dropTargetKey = null;
 		const iso = weekStripDropDateIso(block);
 		if (!iso || !ev.dataTransfer) return;
+		const reminderUuid = ev.dataTransfer.getData(FULCRUM_REMINDER_MIME);
+		if (reminderUuid) {
+			const moved = await rescheduleReminderToDay(reminderBridge, reminders, reminderUuid, iso, onRemindersChanged);
+			if (moved && block.dateIso) tasksViewFocusedIso.set(block.dateIso);
+			return;
+		}
 		await handleTasksViewDateDrop(plugin, ev.dataTransfer, iso);
 		if (block.dateIso) tasksViewFocusedIso.set(block.dateIso);
 	}

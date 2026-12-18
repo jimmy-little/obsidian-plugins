@@ -325,3 +325,25 @@ describe("indexedTaskFromPlannerEvent", () => {
 		expect(t.scheduledDate).toBe("2026-08-10T14:30");
 	});
 });
+
+describe("buildWeekStripBlocks with reminders", () => {
+	it("counts open reminders by day, past and future", () => {
+		const rem = (uuid: string, due: string | null, completed = false) =>
+			({uuid, title: uuid, due_date: due, completed}) as never;
+		const blocks = buildWeekStripBlocks([], "2026-12-18", [
+			rem("a", "2026-12-18"),
+			rem("b", "2026-12-18"),
+			rem("c", "2026-12-20"),
+			rem("d", "2026-12-01"),
+			rem("e", "2027-02-01"),
+			rem("f", "2026-12-19", true),
+			rem("g", null),
+		]);
+		const by = Object.fromEntries(blocks.map((b) => [b.key, b.count]));
+		expect(by["2026-12-18"]).toBe(2);
+		expect(by["2026-12-20"]).toBe(1);
+		expect(by["2026-12-19"]).toBe(0);
+		expect(blocks.find((b) => b.isPast)!.count).toBe(1);
+		expect(blocks.find((b) => b.isFuture)!.count).toBe(1);
+	});
+});

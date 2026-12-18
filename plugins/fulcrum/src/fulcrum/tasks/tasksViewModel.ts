@@ -2,6 +2,7 @@ import type {FulcrumSettings} from "../settingsDefaults";
 import type {AtomicNoteRow, IndexedMeeting, IndexedPlannerEvent, IndexedTask, IndexSnapshot} from "../types";
 import {parseDateTime} from "../utils/dateTimeParse";
 import type {DaybookReminder} from "../../daybook/reminders";
+import {ghostOccurrences} from "../../daybook/reminderRecurrence";
 import {reminderStartMinutes} from "./reminderDrop";
 import {
 	filterForecastCalendarsAgainstMeetings,
@@ -456,8 +457,17 @@ function bucketRemindersByDay(
 	const pastDue: DaybookReminder[] = [];
 	const inWindow = new Map<string, DaybookReminder[]>();
 	const beyond: DaybookReminder[] = [];
+	const lastDay = [...dayKeys].sort().at(-1) ?? today;
 	for (const r of reminders) {
 		if (r.completed || !r.due_date) continue;
+		// Later occurrences of a repeating reminder, drawn as placeholders on the days they fall in the window.
+		for (const g of ghostOccurrences(r, lastDay)) {
+			if (g.due_date! >= today && dayKeys.has(g.due_date!)) {
+				const cur = inWindow.get(g.due_date!) ?? [];
+				cur.push(g);
+				inWindow.set(g.due_date!, cur);
+			}
+		}
 		if (r.due_date < today) pastDue.push(r);
 		else if (dayKeys.has(r.due_date)) {
 			const cur = inWindow.get(r.due_date) ?? [];
@@ -561,7 +571,11 @@ export function taskDisplayTags(task: IndexedTask, settings: FulcrumSettings): s
 	return out;
 }
 
-export function buildWeekStripBlocks(tasks: IndexedTask[], today = todayLocalISODate()): WeekStripBlock[] {
+export function buildWeekStripBlocks(
+	tasks: IndexedTask[],
+	today = todayLocalISODate(),
+	reminders: DaybookReminder[] = [],
+): WeekStripBlock[] {
 	const todayPlus6 = addDaysIso(today, 6);
 	const dayIsos = [today];
 	for (let i = 1; i <= 6; i++) dayIsos.push(addDaysIso(today, i));
@@ -593,6 +607,18 @@ export function buildWeekStripBlocks(tasks: IndexedTask[], today = todayLocalISO
 		} else {
 			dayCounts.set(iso, (dayCounts.get(iso) ?? 0) + 1);
 		}
+	}
+
+	// Open reminders count alongside tasks, bucketed the same way the day sections bucket them.
+	for (const r of reminders) {
+		if (r.completed || !r.due_date) continue;
+		for (const g of ghostOccurrences(r, todayPlus6)) {
+			const gd = g.due_date!;
+			if (gd >= today && gd <= todayPlus6) dayCounts.set(gd, (dayCounts.get(gd) ?? 0) + 1);
+		}
+		if (r.due_date < today) pastCount++;
+		else if (r.due_date > todayPlus6) futureCount++;
+		else dayCounts.set(r.due_date, (dayCounts.get(r.due_date) ?? 0) + 1);
 	}
 
 	const blocks: WeekStripBlock[] = [

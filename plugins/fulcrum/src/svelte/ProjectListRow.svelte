@@ -5,6 +5,7 @@
 	import type {IndexedProject} from "../fulcrum/types";
 	import {daysUntilCalendar, formatShortMonthDay} from "../fulcrum/utils/dates";
 	import {resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
+	import {handleProjectAssignDrop, isProjectAssignDrag} from "../fulcrum/tasks/projectDrop";
 	import {
 		FULCRUM_SIDEBAR_PROJECT_MIME,
 		projectDragKey,
@@ -30,6 +31,22 @@
 	export let hoverParentLeaf: WorkspaceLeaf | undefined = undefined;
 	/** Enable drag to Kanban board from sidebar. */
 	export let sidebarDraggable = false;
+
+	let dropActive = false;
+
+	function onDragOver(ev: DragEvent): void {
+		if (!plugin || !isProjectAssignDrag(ev.dataTransfer)) return;
+		ev.preventDefault();
+		ev.dataTransfer!.dropEffect = "move";
+		dropActive = true;
+	}
+
+	function onDrop(ev: DragEvent): void {
+		dropActive = false;
+		if (!plugin || !ev.dataTransfer || !isProjectAssignDrag(ev.dataTransfer)) return;
+		ev.preventDefault();
+		void handleProjectAssignDrop(plugin, ev.dataTransfer, p);
+	}
 
 	function onContextMenu(ev: MouseEvent): void {
 		if (!plugin) return;
@@ -98,6 +115,7 @@
 	class:fulcrum-pl-row--active={rowActive}
 	class:fulcrum-pl-row--filter-selected={projectFilterMode && filterSelected}
 	class:fulcrum-pl-row--overdue={overdue}
+	class:fulcrum-pl-row--drop={dropActive}
 	style={`--fulcrum-pl-accent: ${accent}`}
 	aria-label={overdue ? `${p.name}, review overdue` : p.name}
 	on:click={(e) => activateRow(e)}
@@ -105,6 +123,9 @@
 	on:contextmenu={onContextMenu}
 	draggable={sidebarDraggable}
 	on:dragstart={onSidebarDragStart}
+	on:dragover={onDragOver}
+	on:dragleave={() => (dropActive = false)}
+	on:drop={onDrop}
 >
 	<div class="fulcrum-pl-row__inner">
 		<div class="fulcrum-pl-row__head">

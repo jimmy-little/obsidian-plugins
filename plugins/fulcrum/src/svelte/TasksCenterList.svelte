@@ -14,7 +14,7 @@
 	} from "../fulcrum/tasks/tasksViewModel";
 	import {collectHorizonTasks} from "../fulcrum/tasks/horizonTasks";
 	import type {TasksViewSection} from "../fulcrum/tasks/tasksViewModel";
-	import {tasksViewFocusedIso, tasksViewSelectedKey} from "../fulcrum/tasks/tasksViewStore";
+	import {tasksViewFocusedIso, tasksViewSelectedKey, tasksViewSearch} from "../fulcrum/tasks/tasksViewStore";
 	import {calendarTaskDragKey} from "../fulcrum/calendar/calendarTaskSchedule";
 	import TasksListRow from "./TasksListRow.svelte";
 	import TasksInfoRow from "./TasksInfoRow.svelte";
@@ -27,7 +27,10 @@
 	import type {RemindersBridge} from "../conduit/remindersBridge";
 	import {Notice} from "obsidian";
 	import TasksReminderRow from "./TasksReminderRow.svelte";
-	import {FULCRUM_REMINDER_MIME, reminderDueOnDay} from "../fulcrum/tasks/reminderDrop";
+	import {nestReminderItems} from "../fulcrum/tasks/nestReminders";
+	import {matchesTasksSearch} from "../fulcrum/tasks/tasksSearch";
+	import {FULCRUM_REMINDER_MIME} from "../fulcrum/tasks/reminderDrop";
+	import {rescheduleReminderToDay} from "../fulcrum/tasks/rescheduleReminder";
 	import {projectsByReminderList} from "../daybook/reminderCard";
 
 	export let plugin: FulcrumHost;
@@ -68,6 +71,7 @@
 	});
 
 	$: selectedProjectPaths = $viewProjectFilterPaths;
+	$: search = $tasksViewSearch;
 	$: filteredTasks = collectHorizonTasks(
 		snapshot,
 		plugin.settings,
@@ -75,7 +79,7 @@
 		lifeModeMap,
 		doneTask,
 		selectedProjectPaths,
-	);
+	).filter((t) => matchesTasksSearch(t.title, search));
 	$: filteredMeetings =
 		groupBy === "day" && plugin.settings.forecastShowVaultMeetings
 			? snapshot.meetings.filter((m) =>
@@ -96,9 +100,9 @@
 			: [];
 	$: sections = buildTasksViewSections(filteredTasks, snapshot, plugin.settings, groupBy, {
 		meetings: filteredMeetings,
-		calendarEvents: forecastCalendarRows,
+		calendarEvents: forecastCalendarRows.filter((c) => matchesTasksSearch(c.title, search)),
 		notes: filteredNotes,
-		reminders: groupBy === "day" ? reminders : [],
+		reminders: groupBy === "day" ? reminders.filter((r) => matchesTasksSearch(r.title, search)) : [],
 	});
 	$: reminderProjects = projectsByReminderList(plugin.app, plugin.settings, snapshot.projects);
 	function projectNameForList(listUuid: string, listName: string): string {
@@ -178,21 +182,8 @@
 	}
 
 	async function dropReminder(uuid: string, section: TasksViewSection): Promise<void> {
-		const r = reminders.find((x) => x.uuid === uuid);
-		if (!r || groupBy !== "day" || !section.dropDateIso) return;
-		if (!reminderBridge) {
-			new Notice("Fulcrum Bridge isn't reachable, so the reminder can't be rescheduled from here.");
-			return;
-		}
-		if (r.due_date === section.dropDateIso) return;
-		try {
-			await reminderBridge.update(uuid, {due: reminderDueOnDay(r, section.dropDateIso)});
-			await reminderBridge.mirrorSync?.().catch(() => undefined);
-			await onRemindersChanged();
-		} catch (e) {
-			const msg = e instanceof Error ? e.message : String(e);
-			new Notice(msg.length < 120 ? msg : "Could not reschedule the reminder.");
-		}
+		if (groupBy !== "day" || !section.dropDateIso) return;
+		await rescheduleReminderToDay(reminderBridge, reminders, uuid, section.dropDateIso, onRemindersChanged);
 	}
 
 	function registerSection(node: HTMLElement, key: string): {destroy: () => void} {
@@ -226,14 +217,22 @@
 	</div>
 
 	{#if sections.length === 0}
-		<p class="fulcrum-muted fulcrum-tasks-center__empty">No open tasks match your filters.</p>
+		<p class="fulcrum-muted fulcrum-tasks-center__empty">{search.trim() ? "Nothing matches your search." : "No open tasks match your filters."}</p>
 	{:else}
 		{#each sections as section (section.key)}
 			{@const collapsed =
 				section.key in collapsedByKey
 					? collapsedByKey[section.key]
 					: section.defaultExpanded === false}
-			<section class="fulcrum-tasks-center__section" use:registerSection={section.key}>
+			<section
+				class="fulcrum-tasks-center__section"
+				use:registerSection={section.key}
+				on:dragover={(e) => onSectionDragOver(e, section.key)}
+				on:dragleave={(e) => {
+					if (dropSectionKey === section.key && !e.currentTarget.contains(e.relatedTarget)) dropSectionKey = null;
+				}}
+				on:drop={(e) => void onSectionDrop(e, section)}
+			>
 				<button
 					type="button"
 					class="fulcrum-tasks-center__section-head"
@@ -260,7 +259,8 @@
 				</button>
 				{#if !collapsed}
 					<div class="fulcrum-tasks-center__rows">
-						{#each section.items as row (tasksViewItemKey(row))}
+						{#each nestReminderItems(section.items, reminders) as nested (tasksViewItemKey(nested.item))}
+							{@const row = nested.item}
 							{#if row.kind === "task"}
 								<TasksListRow
 									{plugin}
@@ -277,10 +277,13 @@
 								<TasksReminderRow
 									{plugin}
 									reminder={row.reminder}
+									depth={nested.depth}
 									{columns}
 									{projectNameForList}
 									project={reminderProjects.get(row.reminder.list_uuid) ?? null}
 									bridge={reminderBridge}
+									selected={selectedKey === tasksViewItemKey(row)}
+									on:select={(e) => onSelectRow(e.detail)}
 									onChanged={onRemindersChanged}
 								/>
 							{:else}
