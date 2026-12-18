@@ -40,7 +40,8 @@ export function parseAreaLinkPaths(raw: unknown): string[] {
 		paths.push(p.trim());
 	};
 	if (Array.isArray(raw)) {
-		for (const item of raw) {
+		// Unquoted `area: [[Name]]` is YAML for a list inside a list: flatten so it still resolves.
+		for (const item of raw.flat(Infinity)) {
 			if (item == null) continue;
 			add(parseWikiLink(item) ?? (typeof item === "string" ? item.trim() || null : null));
 		}

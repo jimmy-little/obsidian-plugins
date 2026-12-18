@@ -16,6 +16,29 @@ function fmValueToEditString(v: unknown): string {
 	return String(v);
 }
 
+/** Split a list on commas/newlines, but not inside [[wikilinks]] (e.g. "[[Last, First]]"). */
+export function splitListValue(t: string): string[] {
+	const out: string[] = [];
+	let cur = "";
+	let depth = 0;
+	for (let i = 0; i < t.length; i++) {
+		if (t.startsWith("[[", i)) {
+			depth++;
+			cur += "[[";
+			i++;
+		} else if (t.startsWith("]]", i) && depth > 0) {
+			depth--;
+			cur += "]]";
+			i++;
+		} else if ((t[i] === "," && depth === 0) || t[i] === "\n") {
+			out.push(cur);
+			cur = "";
+		} else cur += t[i];
+	}
+	out.push(cur);
+	return out;
+}
+
 type RowModel = {
 	key: string;
 	valueStr: string;
@@ -29,8 +52,7 @@ function coerceRowValue(key: string, valueStr: string, original: unknown): unkno
 
 	if (original !== undefined && original !== null) {
 		if (Array.isArray(original)) {
-			return t
-				.split(/[,\n]/)
+			return splitListValue(t)
 				.map((s) => s.trim().replace(/^#/, ""))
 				.filter((s) => s.length > 0);
 		}
@@ -51,8 +73,7 @@ function coerceRowValue(key: string, valueStr: string, original: unknown): unkno
 	}
 
 	if (kl === "tags" && (t.includes(",") || t.includes("\n"))) {
-		return t
-			.split(/[,\n]/)
+		return splitListValue(t)
 			.map((s) => s.trim().replace(/^#/, ""))
 			.filter((s) => s.length > 0);
 	}
