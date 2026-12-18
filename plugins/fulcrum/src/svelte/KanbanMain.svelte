@@ -5,6 +5,8 @@
 	import {onDestroy, onMount} from "svelte";
 	import type {RemindersBridge} from "../conduit/remindersBridge";
 	import {readProjectListId} from "../conduit/mapping";
+	import {formatTrackedMinutesShort} from "../fulcrum/utils/dates";
+	import {reminderHasTime, reminderTrackedMs, runningReminderTimer} from "../daybook/reminderTimer";
 	import {loadKanbanReminders, type KanbanReminders} from "../daybook/kanbanReminders";
 	import {reminderCard} from "../daybook/reminderCard";
 	import {applyReminderDropPlan, planReminderDrop, projectListIdFor} from "../fulcrum/kanban/reminderDrop";
@@ -16,6 +18,7 @@
 		indexRevision,
 		reminderRevision,
 		settingsRevision,
+		timerRevision,
 		viewProjectFilterPaths,
 	} from "../fulcrum/stores";
 	import {
@@ -178,12 +181,14 @@
 			node.appendChild(
 				reminderCard(c.reminder, 0, c.subtaskCount, {
 					app: plugin.app,
+					host: plugin,
 					bridge: reminderBridge,
 					projects: new Map(c.project ? [[c.reminder.list_uuid, c.project]] : []),
 					showProject: !filterProjectPath,
 					openProject: (p) => void plugin.openProjectSummary(p.file.path),
 					onChanged: () => reloadReminders(),
 					timer: plugin.timer?.control ?? null,
+					started: reminderStarted(c),
 					onConvert: (r, p) => convertReminderToTaskNote(plugin, r, p, reminderBridge).then(() => reloadReminders()),
 				}),
 			);
@@ -239,13 +244,37 @@
 		}
 	}
 
+	function reminderStarted(c: KanbanReminderCard): {elapsed: () => string; live: boolean} | null {
+		if (!c.running || !plugin.timer) return null;
+		const path = c.project?.file.path ?? null;
+		const live = !!runningReminderTimer(plugin.timer, c.reminder, path);
+		return {
+			live,
+			elapsed: () => {
+				const ms = reminderTrackedMs(plugin.timer, c.reminder, path);
+				return live
+					? plugin.timer.formatTimeForTimerDisplay(ms)
+					: formatTrackedMinutesShort(Math.round(ms / 60000));
+			},
+		};
+	}
+
+	/** Marks the cards whose reminder has a timer running, so they sit in the in-progress column. */
+	function reminderCardsWithTimers(cards: KanbanReminderCard[], _rev: number): KanbanReminderCard[] {
+		return cards.map((c) => {
+			const path = c.project?.file.path ?? null;
+			const running = !!runningReminderTimer(plugin.timer, c.reminder, path) || reminderHasTime(plugin.timer, c.reminder, path);
+			return running === !!c.running ? c : {...c, running};
+		});
+	}
+
 	$: board = buildKanbanBoard(
 		plugin.app,
 		kanbanBuildSettings,
 		kanbanSnapshot,
 		activeProjects,
 		openTasks,
-		effectiveKanbanView === "tasks" ? kanbanReminders?.cards ?? [] : [],
+		effectiveKanbanView === "tasks" ? reminderCardsWithTimers(kanbanReminders?.cards ?? [], $timerRevision) : [],
 	);
 
 	$: allColumnsForMenu = allColumnDefsForView(

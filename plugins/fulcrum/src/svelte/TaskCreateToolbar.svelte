@@ -8,7 +8,8 @@
 	$: taskSourceMode = plugin.settings.taskSourceMode;
 	$: showInlineTask = taskSourceMode === "obsidianTasks" || taskSourceMode === "both";
 	$: showTaskNote = taskSourceMode === "taskNotes" || taskSourceMode === "both";
-	$: visible = showInlineTask || showTaskNote;
+	$: showReminder = !!projectPath && plugin.projectHasReminderList(projectPath);
+	$: visible = showInlineTask || showTaskNote || showReminder;
 
 	function addInlineTask(): void {
 		if (projectPath) plugin.openNewInlineTaskForProject(projectPath);
@@ -18,6 +19,10 @@
 	function addTaskNote(): void {
 		if (projectPath) plugin.openTaskNoteCreateForProject(projectPath);
 		else plugin.promptCreateTaskNoteForProject();
+	}
+
+	function addReminder(): void {
+		if (projectPath) plugin.openNewReminderForProject(projectPath);
 	}
 </script>
 
@@ -41,6 +46,16 @@
 				on:click={addTaskNote}
 			>
 				Add task note
+			</button>
+		{/if}
+		{#if showReminder}
+			<button
+				type="button"
+				class="fulcrum-task-toolbar__btn"
+				title="Create a Reminder in this project's Reminders list"
+				on:click={addReminder}
+			>
+				Add reminder
 			</button>
 		{/if}
 	</div>

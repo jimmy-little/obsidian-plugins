@@ -7,11 +7,12 @@
 	import {markReminderCompleted} from "../daybook/reminderOverlay";
 	import {linkLabel, reminderDueText} from "../daybook/reminderCard";
 	import {showFulcrumReminderContextMenu} from "../fulcrum/reminderContextMenu";
-	import {entryIsForReminder} from "../daybook/reminderTimer";
+	import {reminderHasTime, runningReminderTimer} from "../daybook/reminderTimer";
 	import {taskStatusRingCss} from "../fulcrum/utils/taskAgendaDisplay";
 	import {resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
 	import {timerRevision} from "../fulcrum/stores";
 	import TaskCardTimerSlot from "./TaskCardTimerSlot.svelte";
+	import ReminderElapsed from "./ReminderElapsed.svelte";
 
 	/**
 	 * An Apple Reminder drawn with TaskCardNote's markup and classes (same styling, same play chip and timer
@@ -45,8 +46,8 @@
 
 	$: void $timerRevision;
 	$: projectPath = project?.file.path ?? null;
-	$: activeEntry = projectPath ? plugin.timer.findActiveEntryForFile(projectPath) : null;
-	$: timerActive = entryIsForReminder(activeEntry, reminder.title);
+	$: running = runningReminderTimer(plugin.timer, reminder, projectPath);
+	$: timerActive = !!running || (void $timerRevision, reminderHasTime(plugin.timer, reminder, projectPath));
 	$: due = reminderDueText(reminder);
 	$: ring = taskStatusRingCss({dueDate: reminder.due_date ?? undefined, priority: reminder.priority ?? undefined}, false);
 	$: accent = project?.color ? resolveProjectAccentCss(project.color) : "var(--interactive-accent)";
@@ -115,7 +116,8 @@
 			class:fulcrum-task-card__status-dot--done={reminder.completed}
 			class:fulcrum-task-card__status-dot--readonly={!canToggle}
 			class:is-busy={busy}
-			style={reminder.completed ? undefined : `color: ${ring}`}
+			class:fulcrum-task-card__status-dot--in-progress={timerActive && !reminder.completed}
+			style={reminder.completed || timerActive ? undefined : `color: ${ring}`}
 			title={canToggle
 				? reminder.completed
 					? "Reopen in Reminders"
@@ -129,7 +131,7 @@
 			{#if reminder.completed}
 				<span class="fulcrum-task-card__check-icon" aria-hidden="true">✓</span>
 			{:else}
-				<span class="fulcrum-task-card__in-progress-icon" use:bindIcon={"circle"} aria-hidden="true"></span>
+				<span class="fulcrum-task-card__in-progress-icon" use:bindIcon={timerActive ? "circle-arrow-right" : "circle"} aria-hidden="true"></span>
 			{/if}
 		</div>
 		<div class="fulcrum-task-card__content">
@@ -171,6 +173,7 @@
 							<span>{due.text}</span>
 						</span>
 					{/if}
+					<ReminderElapsed {plugin} {reminder} projectPath={projectPath} running={!!running} />
 					{#if showProject}
 						<span class="fulcrum-task-card__meta-chip fulcrum-task-card__project" title="Reminders list">
 							<span>{project ? project.name : reminder.list}</span>
@@ -192,8 +195,8 @@
 				<div class="fulcrum-task-card__reminder-notes">{reminder.notes.trim()}</div>
 			{/if}
 		</div>
-		{#if timerActive && projectPath}
-			<TaskCardTimerSlot {plugin} filePath={projectPath} showStop={true} showAdjustControls={true} placement="row" />
+		{#if running}
+			<TaskCardTimerSlot {plugin} filePath={running.path} showStop={true} showAdjustControls={true} placement="row" />
 		{/if}
 	</div>
 </div>

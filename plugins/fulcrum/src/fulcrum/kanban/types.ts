@@ -25,6 +25,8 @@ export type KanbanReminderCard = {
 	project: IndexedProject | null;
 	/** Open subtasks (shown as a count; subtasks aren't cards of their own). */
 	subtaskCount: number;
+	/** A timer is running on it: shown as in progress in Fulcrum (Reminders has no such status). */
+	running?: boolean;
 };
 
 export type KanbanCard = KanbanProjectCard | KanbanTaskCard | KanbanReminderCard;

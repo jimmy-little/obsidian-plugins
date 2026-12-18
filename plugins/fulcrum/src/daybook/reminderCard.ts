@@ -8,6 +8,8 @@ import {dueChip, taskStatusRingCss} from "../fulcrum/utils/taskAgendaDisplay";
 import {resolveProjectAccentCss} from "../fulcrum/utils/projectVisual";
 import {readProjectListId} from "../conduit/mapping";
 import type {RemindersBridge} from "../conduit/remindersBridge";
+import type {FulcrumHost} from "../fulcrum/pluginBridge";
+import {showFulcrumReminderContextMenu} from "../fulcrum/reminderContextMenu";
 import {nestSubtasks, type DaybookReminder} from "./reminders";
 import {markReminderCompleted} from "./reminderOverlay";
 
@@ -19,6 +21,8 @@ import {markReminderCompleted} from "./reminderOverlay";
 
 export interface ReminderCardContext {
 	app: App;
+	/** When given, right-click and ⋯ open the full Fulcrum reminder menu. */
+	host?: FulcrumHost;
 	/** Bridge for complete/reopen (desktop, on the Mac); null = read-only. */
 	bridge: RemindersBridge | null;
 	/** Linked project per Reminders list uuid (see projectsByReminderList). */
@@ -33,6 +37,9 @@ export interface ReminderCardContext {
 	onChanged: () => void | Promise<void>;
 	/** Daybook timers (Daybook mode): adds a play/stop button. Null or absent = no button. */
 	timer?: TimerControl | null;
+	/** The reminder has time against it (Fulcrum shows it as in progress, with the total logged). */
+	/** Text of the time so far, read live. */
+	started?: {elapsed: () => string; live: boolean} | null;
 	/** "Convert to TaskNote" (card menu); absent = not offered. */
 	onConvert?: (r: DaybookReminder, project: IndexedProject | null) => void | Promise<void>;
 }
@@ -130,8 +137,13 @@ export function reminderCard(
 		dot.addClass("fulcrum-task-card__status-dot--done");
 		dot.createSpan({cls: "fulcrum-task-card__check-icon", text: "✓", attr: {"aria-hidden": "true"}});
 	} else {
-		dot.style.color = taskStatusRingCss({dueDate: r.due_date ?? undefined, priority: r.priority ?? undefined}, false);
-		setIcon(dot.createSpan({cls: "fulcrum-task-card__in-progress-icon", attr: {"aria-hidden": "true"}}), "circle");
+		if (!ctx.started) dot.style.color = taskStatusRingCss({dueDate: r.due_date ?? undefined, priority: r.priority ?? undefined}, false);
+		const live = !!ctx.started;
+		if (live) dot.addClass("fulcrum-task-card__status-dot--in-progress");
+		setIcon(
+			dot.createSpan({cls: "fulcrum-task-card__in-progress-icon", attr: {"aria-hidden": "true"}}),
+			live ? "circle-arrow-right" : "circle",
+		);
 	}
 	if (!canToggle) {
 		dot.addClass("fulcrum-task-card__status-dot--readonly");
@@ -171,6 +183,10 @@ export function reminderCard(
 
 	// Card menu: the ⋯ button, or right-click anywhere on the card.
 	const showMenu = (ev: MouseEvent) => {
+		if (ctx.host) {
+			showFulcrumReminderContextMenu(ev, {host: ctx.host, reminder: r, bridge: ctx.bridge, project, onChanged: ctx.onChanged});
+			return;
+		}
 		ev.preventDefault();
 		ev.stopPropagation();
 		const menu = new Menu();
@@ -195,7 +211,7 @@ export function reminderCard(
 		menu.addItem((i) => i.setTitle("Open in Reminders").setIcon("external-link").onClick(() => window.open(r.reminders_url)));
 		menu.showAtMouseEvent(ev);
 	};
-	if (ctx.onConvert || timer) {
+	if (ctx.host || ctx.onConvert || timer) {
 		const more = main.createEl("button", {cls: ["clickable-icon", "fulcrum-reminder-more-btn"], attr: {"aria-label": "More"}});
 		setIcon(more, "more-horizontal");
 		more.addEventListener("click", showMenu);
@@ -228,6 +244,19 @@ export function reminderCard(
 
 	const kind = chips.createSpan({cls: "fulcrum-task-card__source-kind", attr: {title: "Apple Reminder", "aria-label": "Apple Reminder"}});
 	setIcon(kind.createSpan({cls: "fulcrum-task-card__source-kind-icon", attr: {"aria-hidden": "true"}}), "list-todo");
+
+	if (ctx.started) {
+		const started = ctx.started;
+		const chip = chips.createSpan({cls: "fulcrum-task-card__meta-chip fulcrum-reminder-elapsed", attr: {title: started.live ? "Timer running (total time logged)" : "Time logged"}});
+		chip.toggleClass("fulcrum-reminder-elapsed--running", started.live);
+		const text = chip.createSpan({text: started.elapsed()});
+		if (started.live) {
+			const tick = window.setInterval(() => {
+				if (!chip.isConnected) return window.clearInterval(tick);
+				text.setText(started.elapsed());
+			}, 1000);
+		}
+	}
 
 	const due = reminderDueText(r);
 	if (due.text) {

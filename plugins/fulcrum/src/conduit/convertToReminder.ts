@@ -133,30 +133,24 @@ export async function convertInlineTaskToReminder(
 		return false;
 	}
 
-	const listRef = resolveReminderListRef(
-		host.app,
-		host.settings,
-		resolveIndexedProject(host, task.projectFile),
-		lists,
-	);
-	if (!listRef.listId && !listRef.listName) {
-		new Notice("No Reminders list configured. Set a project list or inbox list in settings.");
-		return false;
-	}
-
 	const titleBare = parseCheckboxLineTitle(rawLine) ?? "";
 	const {dueDate, scheduledDate} = parseObsidianTasksEmojiDates(titleBare);
 	const due = dueForRemctl(dueDate ?? scheduledDate ?? task.dueDate ?? task.scheduledDate);
 	const tags = tagsForInlineLine(rawLine);
 
-	const opts: CreateReminderOptions = {
-		title: title.trim(),
-		...listRef,
-		due: due ?? null,
-		tags: tags.length > 0 ? tags : undefined,
-	};
-
 	try {
+		const listRef = await ensureListForTask(
+			host,
+			bridge,
+			resolveIndexedProject(host, task.projectFile),
+			lists,
+		);
+		const opts: CreateReminderOptions = {
+			title: title.trim(),
+			...("listId" in listRef ? {listId: listRef.listId} : {listName: listRef.listName}),
+			due: due ?? null,
+			tags: tags.length > 0 ? tags : undefined,
+		};
 		await bridge.create(opts);
 		await markInlineConverted(host.app, task, host.settings);
 		await host.refreshIndex();

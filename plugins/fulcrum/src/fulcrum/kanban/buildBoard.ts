@@ -2,6 +2,7 @@ import type {FulcrumSettings, KanbanDimension, KanbanView} from "../settingsDefa
 import {isDoneStatus, parseDoneStatusSet, parseList, parseTaskStatusChoices} from "../settingsDefaults";
 import type {IndexedArea, IndexedProject, IndexedTask, IndexSnapshot} from "../types";
 import {getProjectStatusOptions} from "../projectStatusApply";
+import {resolveInProgressStatus} from "../utils/taskStatusDisplay";
 import type {App} from "obsidian";
 import {
 	DATE_BUCKET_IDS,
@@ -192,12 +193,16 @@ export function reminderStatusColumnId(
 
 function reminderAxisId(dimension: KanbanDimension, card: KanbanReminderCard, settings: FulcrumSettings): string {
 	switch (dimension) {
-		case "status":
+		case "status": {
+			// A running timer means it has started, whatever section Reminders has it in.
+			const inProgress = card.running ? resolveInProgressStatus(settings) : null;
+			if (inProgress) return normalizeKey(inProgress);
 			return reminderStatusColumnId(
 				card.reminder.section,
 				parseTaskStatusChoices(settings),
 				parseDoneStatusSet(settings.taskDoneStatuses),
 			);
+		}
 		case "project":
 			return card.project?.file.path ?? NO_PROJECT;
 		case "area":

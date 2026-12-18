@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from "vitest";
 
-vi.mock("obsidian", () => ({Notice: class {}, Platform: {isDesktopApp: true}, setIcon: () => undefined}));
+vi.mock("obsidian", () => ({Notice: class {}, FuzzySuggestModal: class {}, Modal: class {}, Platform: {isDesktopApp: true}, setIcon: () => undefined}));
 
 import {linkLabel, reminderDueText} from "../reminderCard";
 import type {DaybookReminder} from "../reminders";

@@ -1,4 +1,4 @@
-import {MarkdownView, normalizePath, setIcon, TFile, type App, type EventRef} from "obsidian";
+import {MarkdownView, normalizePath, Platform, setIcon, TFile, type App, type EventRef} from "obsidian";
 import type {FulcrumSettings} from "./settingsDefaults";
 import {timerRevision} from "./stores";
 import type {TimeEntry} from "../timer/types";
@@ -473,6 +473,31 @@ function buildChromeDom(hostCtx: CompanionChromeHost, file: TFile, fm: Record<st
 	return host;
 }
 
+/**
+ * Mobile: the chrome can be taller than the screen, so let it scroll away with the note.
+ * The editor keeps its own scroller, so we slide the header up by the scroll distance
+ * (negative margin) and the editor flexes to fill the freed space.
+ */
+function installMobileHeaderScroll(contentEl: HTMLElement): void {
+	if (!Platform.isMobile || contentEl.dataset.fulcrumHeaderScroll === "1") return;
+	contentEl.dataset.fulcrumHeaderScroll = "1";
+	contentEl.addEventListener(
+		"scroll",
+		(ev) => {
+			const target = ev.target;
+			if (!(target instanceof HTMLElement) || target.closest(".fulcrum-companion-chrome-host")) return;
+			const host = contentEl.querySelector(":scope > .fulcrum-companion-chrome-host");
+			if (!(host instanceof HTMLElement)) return;
+			const full = host.dataset.fullHeight ? Number(host.dataset.fullHeight) : 0;
+			if (target.scrollTop <= 0) host.style.marginTop = "";
+			const h = Math.max(full, host.offsetHeight + (parseFloat(host.style.marginTop) || 0) * -1);
+			host.dataset.fullHeight = String(h);
+			host.style.marginTop = `${-Math.min(target.scrollTop, h)}px`;
+		},
+		{capture: true, passive: true},
+	);
+}
+
 function clearCompanionChrome(view: MarkdownView): void {
 	view.contentEl.classList.remove("fulcrum-companion-doc");
 	const hostEl = view.contentEl.querySelector(":scope > .fulcrum-companion-chrome-host");
@@ -522,6 +547,7 @@ function syncCompanionChrome(host: CompanionChromeHost, companion: FulcrumCompan
 	}
 	const dom = buildChromeDom(host, file, fm);
 	view.contentEl.prepend(dom);
+	installMobileHeaderScroll(view.contentEl);
 	if (meeting) void ensureCompanionTimer(host, dom, file);
 }
 

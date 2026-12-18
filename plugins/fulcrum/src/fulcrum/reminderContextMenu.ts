@@ -1,13 +1,13 @@
 /**
  * Right-click menu for an Apple Reminder: the same idea as the task-note menu (taskContextMenu.ts), limited to
  * what Fulcrum Bridge can write to Reminders — complete, rename, due date, status (= its section), project
- * (= its list), delete — plus the timer and conversion to a task note. Priority, flags, alerts and subtasks
+ * (= its list), add subtask, delete — plus the timer and conversion to a task note. Priority, flags and alerts
  * aren't writable through the bridge, so they aren't offered.
  */
 import {Menu, Modal, Notice, Setting, type App} from "obsidian";
 import {readProjectListId} from "../conduit/mapping";
 import type {RemindersBridge} from "../conduit/remindersBridge";
-import {markReminderCompleted} from "../daybook/reminderOverlay";
+import {markReminderCompleted, markSubtaskAdded} from "../daybook/reminderOverlay";
 import {daybookConnection} from "../daybook/connection";
 import {entryIsForReminder, toggleReminderTimer} from "../daybook/reminderTimer";
 import {convertReminderToTaskNote} from "../daybook/reminderToTaskNote";
@@ -49,16 +49,18 @@ class RenameReminderModal extends Modal {
 		app: App,
 		private readonly current: string,
 		private readonly onSubmit: (title: string) => void | Promise<void>,
+		private readonly heading = "Rename reminder",
+		private readonly buttonText = "Rename",
 	) {
 		super(app);
 	}
 
 	onOpen(): void {
-		this.titleEl.setText("Rename reminder");
+		this.titleEl.setText(this.heading);
 		let value = this.current;
 		const submit = () => {
 			const t = value.trim();
-			if (!t || t === this.current) return this.close();
+			if (!t || (this.current && t === this.current)) return this.close();
 			this.close();
 			void this.onSubmit(t);
 		};
@@ -75,7 +77,7 @@ class RenameReminderModal extends Modal {
 		});
 		new Setting(this.contentEl)
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
-			.addButton((b) => b.setButtonText("Rename").setCta().onClick(submit));
+			.addButton((b) => b.setButtonText(this.buttonText).setCta().onClick(submit));
 	}
 }
 
@@ -157,6 +159,32 @@ function buildMenu(ctx: ReminderMenuContext, sections: DaybookReminderList["sect
 			).open(),
 		);
 	});
+
+	// Reminders nests one level deep, so only top-level reminders take subtasks.
+	if (!reminder.parent_uuid && !reminder.completed) {
+		menu.addItem((item) => {
+			item.setTitle("Add subtask…");
+			item.setIcon("list-plus");
+			if (!bridge?.addSubtask) item.setDisabled(true);
+			item.onClick(() =>
+				new RenameReminderModal(
+					host.app,
+					"",
+					(title) =>
+						write("add the subtask", async (b) => {
+							await b.addSubtask!(reminder.uuid, title);
+							// Daybook lags the Mac by seconds: show it now, then re-read until the server has it.
+							markSubtaskAdded(reminder.uuid, title);
+							for (const ms of [2500, 6000, 12000]) {
+								window.setTimeout(() => void ctx.onChanged(), ms);
+							}
+						}),
+					"New subtask",
+					"Add subtask",
+				).open(),
+			);
+		});
+	}
 
 	// Status: a reminder's status is the section of its list (see kanban/reminderDrop.ts).
 	menu.addItem((item) => {

@@ -73,7 +73,7 @@ import {
 import {DEFAULT_SETTINGS, DASHBOARD_ACTIVITY_MAX_DAYS, isDoneStatus, migrateTaskCardDisplaySettings, parseDoneStatusSet, parseList, parseTaskStatusChoices, type FulcrumSettings} from "./fulcrum/settingsDefaults";
 import {migrateKanbanSettings} from "./fulcrum/kanban/settingsKey";
 import {postTaskNotesToggleStatus} from "./fulcrum/taskNotesApi";
-import {CreateTaskNoteModal} from "./fulcrum/modals";
+import {CreateTaskNoteModal, NewReminderModal} from "./fulcrum/modals";
 import {openProjectCalendarTaskPicker} from "./fulcrum/calendar/calendarProjectAddTask";
 import type {CalendarDropSlot} from "./fulcrum/calendar/calendarDropSlot";
 import {slotStartMinutes} from "./fulcrum/calendar/calendarDropSlot";
@@ -1741,6 +1741,34 @@ export default class FulcrumPlugin extends Plugin implements FulcrumHost {
 			console.error(e);
 			new Notice("Could not save project snapshot.");
 		}
+	}
+
+	projectHasReminderList(projectPath: string): boolean {
+		if (!this.settings.conduitEnabled) return false;
+		const project = this.vaultIndex.getSnapshot().projects.find((p) => p.file.path === projectPath);
+		return !!project && !!readProjectListId(this.app, project, this.settings);
+	}
+
+	openNewReminderForProject(projectPath: string): void {
+		const project = this.vaultIndex.getSnapshot().projects.find((p) => p.file.path === projectPath);
+		const listId = project ? readProjectListId(this.app, project, this.settings) : null;
+		if (!project || !listId) {
+			new Notice("This project has no linked Reminders list.");
+			return;
+		}
+		new NewReminderModal(this.app, project.name, (title, due) => {
+			void (async () => {
+				try {
+					const bridge = await this.getRemindersBridge();
+					await bridge.create({title, listId, due: due ?? null});
+					void bridge.mirrorSync?.().catch(() => undefined);
+					new Notice(`Reminder added: ${title}`);
+				} catch (e) {
+					console.error(e);
+					new Notice(e instanceof Error && e.message.length < 120 ? e.message : "Could not create reminder.");
+				}
+			})();
+		}).open();
 	}
 
 	openNewInlineTaskForProject(projectPath: string): void {

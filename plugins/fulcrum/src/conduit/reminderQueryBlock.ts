@@ -163,6 +163,7 @@ function render(
 		rows,
 		{
 			app: plugin.app,
+			host: plugin,
 			bridge,
 			projects: projectsByReminderList(plugin.app, plugin.settings, plugin.vaultIndex.getSnapshot().projects),
 			// A project block already says which project; a cross-list block shows each row's project or list.

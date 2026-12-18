@@ -34,9 +34,12 @@ export const isReminderTimerKey = (key: string) => key.startsWith(REMINDER_KEY_P
 export const reminderUuidFromKey = (key: string) => (isReminderTimerKey(key) ? key.slice(REMINDER_KEY_PREFIX.length) : null);
 
 /** The grouping key of a server row, or null for rows that belong to neither (phone activities). */
-export function rowKey(row: Pick<DaybookTimeRow, "note_path" | "reminder_uuid">): string | null {
+export function rowKey(row: Pick<DaybookTimeRow, "note_path" | "reminder_uuid"> & {project_path?: string | null}): string | null {
 	if (row.note_path) return row.note_path;
-	return row.reminder_uuid ? reminderTimerKey(row.reminder_uuid) : null;
+	if (row.reminder_uuid) return reminderTimerKey(row.reminder_uuid);
+	// A write from another Daybook client (stopping a timer there) can replace the row without its
+	// note_path. A reminder's time is logged on its project note, so the project is where it belongs.
+	return row.project_path || null;
 }
 
 export interface DaybookConfig {
@@ -242,6 +245,7 @@ export class DaybookTimeStore {
 		for (const r of rows) {
 			const key = rowKey(r);
 			if (key) byId.set(r.id, {notePath: key, entry: rowToEntry(r), projectPath: r.project_path ?? null});
+			else if (r.label) console.warn("Fulcrum: time entry has no note, reminder or project, so it isn't shown", r);
 		}
 		for (const op of this.queue) {
 			if (op.kind === "delete") byId.delete(op.id);

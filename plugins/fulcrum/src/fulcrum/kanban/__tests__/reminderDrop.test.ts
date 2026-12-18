@@ -6,6 +6,8 @@ vi.mock("obsidian", () => ({
 		basename = "";
 	},
 	Notice: class {},
+	FuzzySuggestModal: class {},
+	Modal: class {},
 	Platform: {isDesktopApp: true},
 	setIcon: () => undefined,
 }));

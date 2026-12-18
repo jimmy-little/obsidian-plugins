@@ -23,6 +23,8 @@ export interface RemindersBridge {
 	setSection?(id: string, target: {sectionId: string} | {newSection: string} | null): Promise<void>;
 	/** Put a list (by name) into a Reminders group, creating the group if needed. Needs the Bridge's remctl. */
 	ensureListInGroup?(group: string, listName: string): Promise<void>;
+	/** Add a subtask under a reminder (needs the Bridge's remctl). Syncs the mirror. */
+	addSubtask?(parentId: string, title: string, due?: string | null): Promise<void>;
 	/** Delete into Recently Deleted (restorable for 30 days), subtasks included. Syncs the mirror. */
 	trash?(id: string): Promise<void>;
 	create(opts: CreateReminderOptions): Promise<string>;
@@ -169,6 +171,13 @@ export class HttpRemindersBridge implements RemindersBridge {
 
 	ensureListInGroup(group: string, listName: string): Promise<void> {
 		return this.request("/groups/ensure", {method: "POST", body: JSON.stringify({group, list: listName})});
+	}
+
+	addSubtask(parentId: string, title: string, due?: string | null): Promise<void> {
+		return this.request(`/reminders/${encodeURIComponent(parentId)}/subtask`, {
+			method: "POST",
+			body: JSON.stringify({title, ...(due ? {due} : {})}),
+		});
 	}
 
 	trash(id: string): Promise<void> {

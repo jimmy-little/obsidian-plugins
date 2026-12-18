@@ -79,6 +79,10 @@ export interface FulcrumHost {
 	archiveProjectSnapshot(projectPath: string): Promise<void>;
 	/** Append `- [ ] title #tag [[project]]` to the project note (Obsidian Tasks / inline source). */
 	openNewInlineTaskForProject(projectPath: string): void;
+	/** Create a Reminder directly in the project's linked Reminders list. */
+	openNewReminderForProject(projectPath: string): void;
+	/** True when the project has a linked Reminders list (so direct reminder creation is possible). */
+	projectHasReminderList(projectPath: string): boolean;
 	openNewInlineTaskForProjectOnDate(
 		projectPath: string,
 		slot?: import("./calendar/calendarDropSlot").CalendarDropSlot,

@@ -19,8 +19,51 @@ export function markReminderCompleted(uuid: string, completed: boolean, now: num
 	pending.set(uuid, {completed, at: now});
 }
 
+const pendingSubtasks: {parentUuid: string; title: string; at: number; uuid: string}[] = [];
+
+/** Remember a subtask just added here, so it shows under its parent before Daybook has it. */
+export function markSubtaskAdded(parentUuid: string, title: string, now: number = Date.now()): void {
+	pendingSubtasks.push({parentUuid, title, at: now, uuid: `pending-subtask:${parentUuid}:${now}`});
+}
+
 export function clearReminderOverlay(): void {
 	pending.clear();
+	pendingSubtasks.length = 0;
+}
+
+/** Appends placeholder rows for subtasks the server doesn't list yet; forgets ones it now does (or that expired). */
+function withPendingSubtasks(rows: DaybookReminder[], status: Status, now: number): DaybookReminder[] {
+	for (let i = pendingSubtasks.length - 1; i >= 0; i--) {
+		const p = pendingSubtasks[i]!;
+		const seen = rows.some((r) => r.parent_uuid === p.parentUuid && r.title.trim() === p.title.trim());
+		if (now - p.at > OVERLAY_TTL_MS || seen) pendingSubtasks.splice(i, 1);
+	}
+	if (pendingSubtasks.length === 0 || status === "completed") return rows;
+	const out = [...rows];
+	for (const p of pendingSubtasks) {
+		const parent = rows.find((r) => r.uuid === p.parentUuid);
+		if (!parent) continue;
+		out.push({
+			...parent,
+			uuid: p.uuid,
+			parent_uuid: p.parentUuid,
+			title: p.title,
+			notes: null,
+			url: null,
+			tags: [],
+			priority: null,
+			flagged: false,
+			urgent: false,
+			completed: false,
+			completed_at: null,
+			due_at: null,
+			due_date: null,
+			all_day: false,
+			recurrence: null,
+			position: null,
+		});
+	}
+	return out;
 }
 
 /**
@@ -33,6 +76,10 @@ export function applyReminderOverlay(
 	status: Status = "open",
 	now: number = Date.now(),
 ): DaybookReminder[] {
+	return withPendingSubtasks(applyCompletionOverlay(rows, status, now), status, now);
+}
+
+function applyCompletionOverlay(rows: DaybookReminder[], status: Status, now: number): DaybookReminder[] {
 	if (pending.size === 0) return rows;
 	for (const [uuid, p] of pending) if (now - p.at > OVERLAY_TTL_MS) pending.delete(uuid);
 	if (pending.size === 0) return rows;

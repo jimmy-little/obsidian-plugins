@@ -282,6 +282,56 @@ export class NewInlineTaskModal extends Modal {
 	}
 }
 
+/** Captures a title (and optional due date) for a new Reminder created directly in a project's list. */
+export class NewReminderModal extends Modal {
+	private titleValue = "";
+	private dueValue = "";
+
+	constructor(
+		app: App,
+		private readonly listLabel: string,
+		private readonly onSubmit: (title: string, due: string | undefined) => void,
+	) {
+		super(app);
+	}
+
+	onOpen(): void {
+		const {contentEl} = this;
+		contentEl.empty();
+		contentEl.createEl("h2", {text: "New reminder"});
+		contentEl.createEl("p", {cls: "fulcrum-muted", text: `Adds a reminder to "${this.listLabel}".`});
+		new Setting(contentEl).setName("Title").addText((t) => {
+			t.setPlaceholder("What needs doing?");
+			t.onChange((v) => (this.titleValue = v));
+			t.inputEl.addEventListener("keydown", (e) => {
+				if (e.key === "Enter") this.submit();
+			});
+			window.setTimeout(() => t.inputEl.focus(), 0);
+		});
+		new Setting(contentEl).setName("Due (optional)").addText((t) => {
+			t.inputEl.type = "date";
+			t.onChange((v) => (this.dueValue = v));
+		});
+		new Setting(contentEl)
+			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
+			.addButton((b) => b.setButtonText("Add reminder").setCta().onClick(() => this.submit()));
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+
+	private submit(): void {
+		const t = this.titleValue.trim().replace(/\n/g, " ");
+		if (!t) {
+			new Notice("Enter a reminder title.");
+			return;
+		}
+		this.close();
+		this.onSubmit(t, this.dueValue.trim() || undefined);
+	}
+}
+
 export class MarkReviewedModal extends Modal {
 	private note = "";
 

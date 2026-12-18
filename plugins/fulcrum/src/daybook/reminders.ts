@@ -39,6 +39,8 @@ export interface DaybookReminder {
 	project: string | null;
 	/** Opens the reminder in Reminders.app (macOS and iOS). */
 	reminders_url: string;
+	/** Client-side placeholder for a later occurrence of a repeating reminder (never from the mirror). */
+	ghost?: boolean;
 }
 
 export interface DaybookReminderList {
