@@ -8135,6 +8135,19 @@ button.fulcrum-time-insight__value:hover {
 	display: none !important;
 }
 
+/* Stack chrome above the editor/reader so the header can't push the note out of view. */
+.fulcrum-companion-doc {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.fulcrum-companion-doc > :not(.fulcrum-companion-chrome-host) {
+	flex: 1 1 0;
+	min-height: 0;
+	height: auto;
+}
+
 .fulcrum-companion-chrome-host {
 	flex-shrink: 0;
 	padding: 0.75rem 1rem 0.25rem;
@@ -9143,8 +9156,15 @@ button.fulcrum-time-insight__value:hover {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.35rem;
-	margin-right: auto;
 	margin-left: 0.75rem;
+	font-size: var(--font-ui-small);
+}
+
+.fulcrum-tasks-main__search {
+	margin-left: auto;
+	margin-right: 0.5rem;
+	width: 14rem;
+	max-width: 40%;
 	font-size: var(--font-ui-small);
 }
 
@@ -12201,6 +12221,36 @@ body.is-mobile .fulcrum-reminder-more-btn {
 
 
 
+
+/* Reminder with a running timer: elapsed time beside the title (Tasks list) */
+.fulcrum-reminder-elapsed {
+	margin-left: 0.5rem;
+	font-variant-numeric: tabular-nums;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
+.fulcrum-reminder-elapsed--running {
+	color: var(--text-accent);
+}
+
+/* A task or reminder is being dragged over a project row (assign / change project). */
+.fulcrum-pl-row--drop {
+	background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+	outline: 1px dashed var(--interactive-accent);
+}
+
+/* Reminder subtask shown under its parent. */
+.fulcrum-tasks-row--subtask .fulcrum-tasks-row__title {
+	padding-left: 1.4rem;
+	position: relative;
+}
+.fulcrum-tasks-row--subtask .fulcrum-tasks-row__title::before {
+	content: "↳";
+	position: absolute;
+	left: 0.4rem;
+	color: var(--text-faint);
+}
 
 /*
  * Shared “suite people” UI — portrait cards + inline pills.
