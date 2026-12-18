@@ -251,6 +251,7 @@
 				rows,
 				{
 					app: plugin.app,
+					host: plugin,
 					bridge: reminderBridge,
 					projects: reminderProjects,
 					showProject: true,
@@ -304,6 +305,36 @@
 		return aggregatedActivityLoadId;
 	}
 
+	/**
+	 * The rollup load runs from this function, not inline in the `$:` block: Svelte counts every variable a
+	 * block reads (even inside a nested closure) as a dependency, and this assigns `aggregatedActivity` and
+	 * the load id. Inline, each finished load re-triggered the block, forever.
+	 */
+	async function runRollupLoad(active: IndexedProject[], loadId: number): Promise<void> {
+		const valid = await loadDashboardProjectHealthInputs(plugin, plugin.settings, active);
+		if (loadId !== aggregatedActivityLoadId) return;
+		const days = Math.min(
+			DASHBOARD_ACTIVITY_MAX_DAYS,
+			Math.max(1, plugin.settings.globalActivityDisplayDays ?? DASHBOARD_ACTIVITY_MAX_DAYS),
+		);
+		const segments = plugin.timer.timeSegmentsByProject();
+		const withTime = valid.map((v) => ({...v, timeSegments: segments.get(v.rollup.project.file.path) ?? []}));
+		const rows = buildAggregatedActivityRows(withTime, {
+			doneTask,
+			openPath: openFile,
+			openTask: (t) => plugin.openIndexedTask(t, hoverParentLeaf),
+			openProject: (path) => openFile(path),
+			formatTracked: formatTrackedMinutesShort,
+			lastNDaysMs: days * 86400000,
+			openTimeSegment: (seg) => plugin.timer.editTimeSegment(seg),
+			continueTimeSegment: (seg) => plugin.timer.continueTimeSegment(seg),
+		}).slice(0, DASHBOARD_ACTIVITY_MAX_ROWS);
+		const summaries = buildProjectHealthSummaries(valid, plugin.settings);
+		aggregatedActivity = rows;
+		healthSummaries = summaries;
+		statTiles = buildDashboardStatTiles(summaries, rows);
+	}
+
 	/** Single shared rollup load: stats, the project-health grid, and the activity feed all derive from it. */
 	$: {
 		void rev;
@@ -316,30 +347,7 @@
 			areaFilter,
 			lifeModeMap,
 		);
-		const loadId = takeAggregatedActivityLoadId();
-		const load = async (): Promise<void> => {
-			const valid = await loadDashboardProjectHealthInputs(plugin, plugin.settings, active);
-			if (loadId !== aggregatedActivityLoadId) return;
-			const days = Math.min(
-				DASHBOARD_ACTIVITY_MAX_DAYS,
-				Math.max(1, plugin.settings.globalActivityDisplayDays ?? DASHBOARD_ACTIVITY_MAX_DAYS),
-			);
-			const segments = plugin.timer.timeSegmentsByProject();
-			const withTime = valid.map((v) => ({...v, timeSegments: segments.get(v.rollup.project.file.path) ?? []}));
-			aggregatedActivity = buildAggregatedActivityRows(withTime, {
-				doneTask,
-				openPath: openFile,
-				openTask: (t) => plugin.openIndexedTask(t, hoverParentLeaf),
-				openProject: (path) => openFile(path),
-				formatTracked: formatTrackedMinutesShort,
-				lastNDaysMs: days * 86400000,
-				openTimeSegment: (seg) => plugin.timer.editTimeSegment(seg),
-				continueTimeSegment: (seg) => plugin.timer.continueTimeSegment(seg),
-			}).slice(0, DASHBOARD_ACTIVITY_MAX_ROWS);
-			healthSummaries = buildProjectHealthSummaries(valid, plugin.settings);
-			statTiles = buildDashboardStatTiles(healthSummaries, aggregatedActivity);
-		};
-		void load();
+		void runRollupLoad(active, takeAggregatedActivityLoadId());
 	}
 
 	let dashActivityPreviews: Record<string, string> = {};
