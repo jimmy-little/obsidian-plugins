@@ -168,6 +168,16 @@ struct HTTPHandlers {
 				)
 				return HTTPResponse(statusCode: .noContent)
 			}
+			if method == "POST" && action == "subtask" {
+				// {"title": string, "due"?: string}. Through remctl (private API).
+				let body = try await readJsonBody(request)
+				try await mirror.addSubtask(
+					reminderUUID: id,
+					title: (body["title"] as? String) ?? "",
+					due: body["due"] as? String,
+				)
+				return HTTPResponse(statusCode: .noContent)
+			}
 			if method == "POST" && action == "trash" {
 				// To Recently Deleted (restorable), not EventKit's permanent delete. Syncs the mirror.
 				try await mirror.trash(reminderUUID: id)

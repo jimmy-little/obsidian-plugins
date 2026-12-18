@@ -361,6 +361,19 @@ actor RemindersMirror {
 		await syncNow()
 	}
 
+	/// Adds a subtask under a reminder. Through remctl (private API): EventKit can't set a parent.
+	func addSubtask(reminderUUID: String, title: String, due: String?) async throws {
+		let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !t.isEmpty else { throw MirrorError(description: "subtask title is required") }
+		let n = try numericId(for: reminderUUID)
+		var spec: [String: Any] = ["title": t]
+		if let d = due?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty { spec["due"] = d }
+		let data = try JSONSerialization.data(withJSONObject: spec)
+		let json = String(data: data, encoding: .utf8) ?? "{\"title\":\"\(t)\"}"
+		_ = try runCLI(remctlPath, ["edit", String(n), "--private", "--subtask", json])
+		await syncNow()
+	}
+
 	/// Puts a list (by name) into a Reminders group, creating the group if it doesn't exist. Through
 	/// remctl (private API): EventKit has no groups. Returns the group's title.
 	func ensureListInGroup(group: String, listName: String) async throws {
